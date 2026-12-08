@@ -41,8 +41,8 @@ fn init_connects_every_agent_and_sync_writes_the_digest() {
 
     // Re-running replaces teialo's sections instead of adding more.
     teialo(root, &["init", "--agents", "generic,claude-code"]);
-    assert_eq!(read(root, "AGENTS.md").matches("onto:begin").count(), 1);
-    assert_eq!(read(root, "CLAUDE.md").matches("onto:begin").count(), 1);
+    assert_eq!(read(root, "AGENTS.md").matches("teialo:begin").count(), 1);
+    assert_eq!(read(root, "CLAUDE.md").matches("teialo:begin").count(), 1);
     assert_eq!(read(root, "teialo.toml").matches("[context]").count(), 1);
 
     // A team fact, then sync: the digest appears where the agents look.

@@ -167,7 +167,7 @@ impl Renderer<'_> {
             ConflictStatus::ResolvedByPriority { selected_source } => format!("settled by source priority in favour of {selected_source}"),
             ConflictStatus::Unresolved => "UNRESOLVED: ask the user".to_string(),
         };
-        let predicate = property.predicate.strip_prefix("teialo:").unwrap_or(&property.predicate);
+        let predicate = property.predicate.strip_prefix("onto:").unwrap_or(&property.predicate);
         format!("  - ⚠ sources disagree on {predicate}: {} ({status})\n", candidates.join(" vs "))
     }
 
@@ -187,7 +187,7 @@ impl Renderer<'_> {
             out.push_str(&format!("  - also called: {}\n", aliases.join(", ")));
         }
         for property in &view.properties {
-            let predicate = property.predicate.strip_prefix("teialo:").unwrap_or(&property.predicate);
+            let predicate = property.predicate.strip_prefix("onto:").unwrap_or(&property.predicate);
             if let Some(conflict) = &property.conflict {
                 out.push_str(&self.conflict(property, conflict));
             }
@@ -338,7 +338,7 @@ fn conflict_lines(view: &EntityView) -> Vec<String> {
         .iter()
         .filter_map(|property| {
             let conflict = property.conflict.as_ref().filter(|c| matches!(c.status, ConflictStatus::Unresolved))?;
-            let predicate = property.predicate.strip_prefix("teialo:").unwrap_or(&property.predicate);
+            let predicate = property.predicate.strip_prefix("onto:").unwrap_or(&property.predicate);
             let candidates: Vec<String> = conflict
                 .candidates
                 .iter()

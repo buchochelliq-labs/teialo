@@ -22,8 +22,8 @@ const GROUNDING_SKILL: &str = include_str!("../assets/skills/ontology-grounding/
 const STENO_SKILL: &str = include_str!("../assets/skills/steno/SKILL.md");
 const MODELLING_AGENT: &str = include_str!("../assets/agents/ontology-modelling.agent.md");
 
-const BEGIN: &str = "<!-- onto:begin (written by `teialo init --agents`; edits inside are replaced) -->";
-const END: &str = "<!-- onto:end -->";
+const BEGIN: &str = "<!-- teialo:begin (written by `teialo init --agents`; edits inside are replaced) -->";
+const END: &str = "<!-- teialo:end -->";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {

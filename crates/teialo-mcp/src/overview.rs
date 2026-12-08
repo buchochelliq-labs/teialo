@@ -154,7 +154,7 @@ pub fn overview(workspace: &Workspace, store: &Store, health: Health, req: Overv
             continue;
         }
         for property in &view.properties {
-            if property.predicate.starts_with("teialo:") {
+            if property.predicate.starts_with("onto:") {
                 continue;
             }
             // An unresolved conflict has no usable value but is still a use of

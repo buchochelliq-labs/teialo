@@ -26,7 +26,7 @@ async fn shows_types_predicates_concepts_standards_and_health() {
     let predicates = lines(&overview["predicates"]);
     assert!(predicates.contains(&"represents: DataAsset → BusinessConcept (1)".to_string()), "{overview}");
     assert!(predicates.contains(&"grain (3): BusinessConcept → text (2), DataAsset → text (1)".to_string()), "{overview}");
-    assert!(predicates.iter().all(|p| !p.starts_with("teialo:") && !p.starts_with("label")), "reserved predicates are left out: {overview}");
+    assert!(predicates.iter().all(|p| !p.starts_with("onto:") && !p.starts_with("label")), "reserved predicates are left out: {overview}");
 
     // Concepts: most connected first, with label, aliases and the assets that represent them.
     let concepts = lines(&overview["concepts"]);

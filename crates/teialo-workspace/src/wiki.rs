@@ -99,7 +99,7 @@ impl LinkIndex {
         // An id written exactly names its own entity; written loosely, it is
         // one more key, and ids that normalize alike match neither.
         for id in store.subjects()? {
-            if !id.starts_with("wiki:") && !id.starts_with("teialo:") {
+            if !id.starts_with("wiki:") && !id.starts_with("onto:") {
                 index.insert(&id, &id);
                 index.ids.insert(id);
             }

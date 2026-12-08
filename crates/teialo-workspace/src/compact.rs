@@ -37,9 +37,9 @@ pub fn has_ods_source(workspace: &Workspace) -> bool {
     workspace.config.sources.iter().any(|s| matches!(s.kind, SourceKind::Ods { .. }))
 }
 
-/// A predicate as people read it: reserved `teialo:` predicates without the prefix.
+/// A predicate as people read it: reserved `onto:` predicates without the prefix.
 pub fn predicate(name: &str) -> &str {
-    name.strip_prefix("teialo:").unwrap_or(name)
+    name.strip_prefix("onto:").unwrap_or(name)
 }
 
 pub fn object(object: &Object) -> String {

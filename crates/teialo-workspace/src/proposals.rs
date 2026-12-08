@@ -100,7 +100,7 @@ fn words(text: &str) -> BTreeSet<String> {
 
 /// Check a proposal's predicate against the declared vocabulary: every
 /// predicate typed `onto:Predicate` in a loaded schema, plus the reserved
-/// `teialo:` ones. An undeclared predicate gets a warning and up to three
+/// `onto:` ones. An undeclared predicate gets a warning and up to three
 /// declared predicates whose id, label or definition share words with the
 /// proposed predicate's name. In a pilot run, one rule was recorded under a different invented
 /// predicate in each run (#29).
@@ -112,7 +112,7 @@ pub fn check_vocabulary(store: &Store, request: &ProposalRequest) -> Result<Voca
         .filter(|r| r.claim.object.entity() == Some(vocab::PREDICATE_TYPE))
         .map(|r| r.claim.subject)
         .collect();
-    if predicate.starts_with("teialo:") || declared.contains(predicate) {
+    if predicate.starts_with("onto:") || declared.contains(predicate) {
         return Ok(VocabularyCheck::default());
     }
     // Only the predicate's own words: the value's words (model names, columns)
