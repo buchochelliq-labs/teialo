@@ -14,7 +14,8 @@ move onto Teialo later.
 | Config and lock | `onto.toml`, `onto.lock` | `teialo.toml`, `teialo.lock` | The new name. Reading the old names too is undecided; it would ease ODS's move. | #3 |
 | Machine-local state | `.onto/` | `.teialo/` | The new name. | #3 |
 | Environment variables | `ONTO_*` | `TEIALO_*` | The new name. | #3 |
-| MCP server and plugin name | `onto` | `teialo` | The new name. | #3 |
+| MCP server and plugin name | `onto` | `teialo` | The new name. Claude Code's tool prefix follows: `mcp__teialo__…`. | #3 |
+| Agent instruction markers | `<!-- onto:begin -->` / `<!-- onto:end -->` in `AGENTS.md` and `CLAUDE.md` | `<!-- teialo:begin -->` / `<!-- teialo:end -->` | The new name. | #3 |
 | Generated wiki pages | `generated_by: "onto wiki build"` | `generated_by: "teialo wiki build"` | The new name. A `wiki` source skips pages from either, so ODS's generated wiki is never read back as evidence. | #3 |
 | `teialo-ods` | part of the core workspace | still in the workspace, to be removed | Kept for now so the imported tests keep passing; leaves the core in #6. | #6 |
 
