@@ -1,0 +1,32 @@
+# Divergence from open-data-suite-ontology
+
+Teialo starts from the implementation in
+[open-data-suite-ontology](https://github.com/buchochelliq-labs/open-data-suite-ontology)
+at `a2c649d` (its `main` on 2026-12-04), imported with its history. That
+repository is not changed. Teialo diverges only where its architecture
+requires it, and this file records each divergence, so that OpenDataSuite can
+move onto Teialo later.
+
+| Area | open-data-suite-ontology | Teialo | Why | Issue |
+|---|---|---|---|---|
+| Crates | `onto-core`, `onto-store`, `onto-workspace`, `onto-mcp`, `onto-testkit`, `onto-ods`, `onto-cli` | `teialo-core`, `teialo-store`, `teialo-workspace`, `teialo-mcp`, `teialo-testkit`, `teialo-ods`, `teialo` | The new name. Versions restart at 0.1.0. The `onto-*` crates on crates.io belong to ODS and are left as they are. | #3 |
+| Command | `onto` | `teialo` | The new name. | #3 |
+| Config and lock | `onto.toml`, `onto.lock` | `teialo.toml`, `teialo.lock` | The new name. Reading the old names too is undecided; it would ease ODS's move. | #3 |
+| Machine-local state | `.onto/` | `.teialo/` | The new name. | #3 |
+| Environment variables | `ONTO_*` | `TEIALO_*` | The new name. | #3 |
+| MCP server and plugin name | `onto` | `teialo` | The new name. Claude Code's tool prefix follows: `mcp__teialo__…`. | #3 |
+| Agent instruction markers | `<!-- onto:begin -->` / `<!-- onto:end -->` in `AGENTS.md` and `CLAUDE.md` | `<!-- teialo:begin -->` / `<!-- teialo:end -->` | The new name. | #3 |
+| Generated wiki pages | `generated_by: "onto wiki build"` | `generated_by: "teialo wiki build"` | The new name. A `wiki` source skips pages from either, so ODS's generated wiki is never read back as evidence. | #3 |
+| `teialo-ods` | part of the core workspace | still in the workspace, to be removed | Kept for now so the imported tests keep passing; leaves the core in #6. | #6 |
+
+## Kept on purpose
+
+These names are data or API, not branding, so they stay as they are:
+
+- **The `onto:` vocabulary namespace** (`onto:label`, `onto:type`, …). Claim ids
+  are content hashes that include the predicate, so renaming it would change
+  every id and break agreement with packs written for ODS.
+- **The `ontology_*` MCP tools** (`ontology_context`, `ontology_entity`, …). They
+  describe what the tools do, and the recorded evaluation conversations replay
+  against them.
+- **`.ontology/` pack folders and the `ontology-grounding` skill.**

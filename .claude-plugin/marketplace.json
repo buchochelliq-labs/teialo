@@ -1,0 +1,14 @@
+{
+  "name": "teialo",
+  "description": "The teialo plugin: ground data-model design in your team's ontology, alongside OpenDataSuite.",
+  "owner": {
+    "name": "buchochelliq-labs"
+  },
+  "plugins": [
+    {
+      "name": "teialo",
+      "source": "./",
+      "description": "Ground data-model design in your team's ontology, alongside OpenDataSuite."
+    }
+  ]
+}

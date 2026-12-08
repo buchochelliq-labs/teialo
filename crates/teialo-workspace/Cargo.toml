@@ -1,0 +1,24 @@
+[package]
+name = "teialo-workspace"
+description = "Configured sources, sync, lockfile and proposal review for an ontology workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Published to crates.io (rab.yml).
+publish = true
+license.workspace = true
+
+[dependencies]
+teialo-core.workspace = true
+teialo-ods.workspace = true
+teialo-store.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+thiserror.workspace = true
+time.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

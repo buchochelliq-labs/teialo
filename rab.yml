@@ -1,0 +1,53 @@
+# What this repository publishes and how it is built: the buchochelliq-labs
+# release standard (https://github.com/buchochelliq-labs/release-asset-bundle).
+# On main, after the release PR merges:
+#
+#   python3 .github/rab/scripts/release.py check   # this file matches the manifests
+#   python3 .github/rab/scripts/release.py tag     # tag the release and wait for it
+#
+# The release tag (release-<version>) starts .github/workflows/release.yml:
+# CI on the tagged commit, the artifacts below built from it, and the GitHub
+# release on v<version> with every archive and its SHA-256.
+
+packages:
+  # The library crates and the CLI on crates.io, each after the crates it depends on
+  # (`cargo install teialo` installs the `teialo` command; the name `teialo` is taken).
+  - name: teialo-core
+    registry: crates.io
+    manifest: crates/teialo-core/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-store
+    registry: crates.io
+    manifest: crates/teialo-store/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-ods
+    registry: crates.io
+    manifest: crates/teialo-ods/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-workspace
+    registry: crates.io
+    manifest: crates/teialo-workspace/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-mcp
+    registry: crates.io
+    manifest: crates/teialo-mcp/Cargo.toml
+    version: "0.1.0"
+  - name: teialo
+    registry: crates.io
+    manifest: crates/teialo-cli/Cargo.toml
+    version: "0.1.0"
+
+  # The prebuilt `teialo` binaries on GitHub Releases; it names the release.
+  - name: teialo
+    registry: github
+    manifest: crates/teialo-cli/Cargo.toml
+    version: "0.1.0"
+    tag: "v{version}"
+    # What the binary is built from, including the skills and agent it embeds.
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "skills/**", ".github/agents/**"]
+    artifacts:
+      # teialo-v<version>-<target>.tar.gz (.zip on Windows) for Linux (x86_64,
+      # arm64), macOS (arm64, x86_64) and Windows (x86_64): the kit's defaults.
+      - kind: rust-binary
+        bin: teialo
+        include: [README.md, LICENSE]

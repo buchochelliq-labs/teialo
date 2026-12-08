@@ -1,0 +1,87 @@
+name: grounding surfaces layered facts, conflicts and provenance
+fixture: shop
+steps:
+  - human: "I need a customer dimension for the shop project. What do we already know?"
+  - call: ontology_status
+    expect:
+      - { path: /sources/0/source_id, equals: central }
+      - { path: /sources/0/layer, equals: central }
+      - { path: /priority, equals: [repo, central] }
+      - { path: /pending_proposals, equals: 0 }
+      - { path: /disabled_sources, equals: [] }
+      - { path: /sync_scope, contains: "Teammates sync independently" }
+
+  # What kinds of things are recorded, for when a search finds nothing.
+  - call: ontology_overview
+    expect:
+      - { path: /types, contains: "BusinessConcept (5)" }
+      - { path: /predicates, contains: "represents: DataAsset → BusinessConcept (1)" }
+      - { path: /concepts/0, contains: "represented by: model.shop.fct_orders" }
+      - { path: /standards/0, contains: "standard:model-naming" }
+      - { path: /health/sources/0, contains: "central: central layer" }
+
+  # Aliases from the central pack make "client" find the customer concept.
+  - call: ontology_search
+    args: { query: client }
+    expect:
+      - { path: /hits/0/id, equals: "concept:customer" }
+      - { path: /notice, contains: untrusted }
+
+  - call: ontology_search
+    args: { query: order, entity_type: DataAsset }
+    expect:
+      - { path: /hits/0/id, equals: "model.shop.fct_orders" }
+
+  # Repository overrides central by configured priority; both candidates are
+  # kept. Compact by default: one line per fact with source and authority.
+  - call: ontology_entity
+    args: { id: "concept:customer" }
+    expect:
+      - { path: /found, equals: true }
+      - { path: /label, equals: Customer }
+      - { path: /facts, contains: "definition: sources disagree (settled by source priority in favour of repo)" }
+      - { path: /facts, contains: "An account holder with at least one completed order." }
+      - { path: /facts, contains: "A person or organisation that has bought" }
+      - { path: /facts, not_contains: "retrieved_at" }
+
+  # Full provenance on request, including each source's rationale.
+  - call: ontology_entity
+    args: { id: "concept:customer", detail: full }
+    expect:
+      - { path: /entity, contains: "resolved_by_priority" }
+      - { path: /entity, contains: "Finance only counts customers" }
+
+  # One call for several entities and the relationships between them.
+  - call: ontology_context
+    args: { ids: ["concept:order"], terms: [client] }
+    expect:
+      - { path: /entities/0/id, equals: "concept:order" }
+      - { path: /entities, contains: "concept:customer" }
+      - { path: /relationships, contains: "concept:customer places → concept:order (cardinality: one_to_many)" }
+
+  - call: ontology_context
+    args: { terms: [zebra] }
+    expect:
+      - { path: /not_found, equals: [zebra] }
+      - { path: /entities, equals: [] }
+
+  # Neighbours two hops out, and a budget that says what it left out.
+  - call: ontology_context
+    args: { ids: ["concept:order"], depth: 2 }
+    expect:
+      - { path: /entities, contains: "concept:product" }
+      - { path: /entities, contains: "model.shop.fct_orders" }
+
+  - call: ontology_context
+    args: { ids: ["concept:order"], depth: 3, max_chars: 500 }
+    expect:
+      - { path: /omitted, contains: "did not fit the 500-character budget" }
+
+  # Unknown ids are reported as not found, with suggestions, not invented.
+  - call: ontology_entity
+    args: { id: "concept:customers" }
+    expect:
+      - { path: /found, equals: false }
+      - { path: /suggestions, contains: "concept:customer" }
+
+  - agent: "The repository and the central pack define Customer differently; the repository definition wins by configured priority. Which one should the dimension use?"
