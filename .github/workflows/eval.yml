@@ -1,0 +1,220 @@
+name: Evaluate (does the ontology help?)
+
+# Runs evals/*.yaml under the recommended conditions: OpenDataSuite tools only,
+# ontology tools only, both, and OpenDataSuite tools with the context digest
+# (the digest without the ontology's tools). Manual. Any OpenAI-compatible endpoint works; presets
+# cover free options (provider rate limits and model lists change, so check
+# the provider's current documentation):
+#
+#   claude-code Claude Code itself is the agent, on your Claude subscription.
+#               Secret CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token`).
+#   gemini      Google AI Studio free tier. Secret GEMINI_API_KEY (free, no card).
+#   groq        Groq free tier. Secret GROQ_API_KEY. Low tokens/minute.
+#   openrouter  OpenRouter `:free` models. Secret OPENROUTER_API_KEY. ~50 requests/day.
+#   local       llama.cpp on the runner. No key, nothing to retire; slow and weaker.
+#               `model` is a Hugging Face repo/file.gguf (default Qwen2.5 7B).
+#   custom      Any endpoint: `base_url` input and secret ONTO_LLM_API_KEY.
+#
+# Secrets are read from the repository's `ai` environment (Settings →
+# Environments → ai), or from repository secrets of the same name.
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Model provider
+        type: choice
+        options: [claude-code, gemini, groq, openrouter, local, custom]
+        default: claude-code
+      model:
+        description: Agent model (empty = the preset's default). claude-code e.g. sonnet; local a Hugging Face repo/file.gguf
+        required: false
+      base_url:
+        description: For `custom` only. OpenAI-compatible base URL including /v1
+        required: false
+      runs:
+        description: Repetitions per task and condition (free tiers allow few requests a day)
+        default: "1"
+      rpm:
+        description: Requests per minute to stay under (empty = the preset's default, e.g. 5 for gemini)
+        required: false
+      task:
+        description: Only tasks whose name contains this (empty = all). One task fits a small daily quota
+        required: false
+      conditions:
+        description: Conditions to compare, comma-separated; add +digest, +index or +index+expand to give a context digest (e.g. both+index)
+        default: ods_only,ontology_only,both,ods_only+digest
+      judge:
+        description: Score judged criteria with the model (costs extra requests)
+        type: boolean
+        default: true
+      max_requests:
+        description: Stop after this many model requests (empty = no cap; the run also stops when a daily quota is reached)
+        required: false
+      human:
+        description: Who plays the person. simulated = a model given each task's persona (costs extra requests)
+        type: choice
+        options: [scripted, simulated]
+        default: scripted
+      overlay:
+        description: Run every task on this overlay (evals/overlays/<name>) instead of its own, or `none` for the bare fixture (a control). Empty = each task's own
+        required: false
+      person_window:
+        description: What a simulated person rereads each reply. A number = its opening message plus that many latest messages; full = the whole conversation (costs more)
+        default: "4"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Runs Tuva's third-party dbt code in a job without permissions or secrets;
+  # this job only reads the manifest it builds.
+  tuva-fixture:
+    permissions: {}
+    uses: ./.github/workflows/tuva-fixture.yml
+
+  eval:
+    needs: tuva-fixture
+    runs-on: ubuntu-latest
+    # Provider keys (e.g. GEMINI_API_KEY) are secrets of the `ai` environment,
+    # which only jobs that name it can read.
+    environment: ai
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tuva-manifest
+          path: fixtures/tuva/target
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install opendatasuite==0.0.2
+      # Overlays whose wiki is fetched, not committed (e.g. tuva-docs-wiki):
+      # they copy markdown at a pinned commit and run nothing they fetch.
+      - name: Fetch overlay sources
+        run: for script in evals/overlays/*/fetch.sh; do bash "$script"; done
+
+      - name: Install Claude Code and build onto
+        if: inputs.provider == 'claude-code'
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+          cargo build -p onto-cli
+          echo "ONTO_BIN=$PWD/target/debug/onto" >> "$GITHUB_ENV"
+
+      - name: Cache local model
+        if: inputs.provider == 'local'
+        uses: actions/cache@v4
+        with:
+          path: ~/models
+          key: gguf-${{ inputs.model || 'bartowski/Qwen2.5-7B-Instruct-GGUF/Qwen2.5-7B-Instruct-Q4_K_M.gguf' }}
+
+      - name: Start local model server
+        if: inputs.provider == 'local'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCAL_MODEL: ${{ inputs.model || 'bartowski/Qwen2.5-7B-Instruct-GGUF/Qwen2.5-7B-Instruct-Q4_K_M.gguf' }}
+        run: |
+          MODEL_REPO="${LOCAL_MODEL%/*}"
+          MODEL_FILE="${LOCAL_MODEL##*/}"
+          echo "LOCAL_MODEL_FILE=$MODEL_FILE" >> "$GITHUB_ENV"
+          mkdir -p ~/models ~/llama
+          if [ ! -f ~/models/"$MODEL_FILE" ]; then
+            # huggingface_hub 1.x replaced huggingface-cli with hf.
+            pip install --quiet "huggingface_hub>=1"
+            hf download "$MODEL_REPO" "$MODEL_FILE" --local-dir ~/models
+          fi
+          SERVER=$(scripts/install-llama-server.sh ~/llama)
+          nohup "$SERVER" -m ~/models/"$MODEL_FILE" --jinja -c 32768 --port 8080 > ~/llama/server.log 2>&1 &
+          for i in $(seq 1 150); do curl -sf http://127.0.0.1:8080/health && break; sleep 2; done
+          curl -sf http://127.0.0.1:8080/health
+
+      - name: Run evaluation
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          MODEL: ${{ inputs.model }}
+          CUSTOM_BASE_URL: ${{ inputs.base_url }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CUSTOM_API_KEY: ${{ secrets.ONTO_LLM_API_KEY }}
+          CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          RUNS: ${{ inputs.runs }}
+          RPM: ${{ inputs.rpm }}
+          TASK: ${{ inputs.task }}
+          CONDITIONS: ${{ inputs.conditions }}
+          JUDGE: ${{ inputs.judge }}
+          MAX_REQUESTS: ${{ inputs.max_requests }}
+          HUMAN: ${{ inputs.human }}
+          PERSON_WINDOW: ${{ inputs.person_window }}
+          OVERLAY: ${{ inputs.overlay }}
+        run: |
+          ARGS=(--runs "$RUNS" --conditions "$CONDITIONS" --human "$HUMAN" --person-window "${PERSON_WINDOW:-4}")
+          if [ -n "$TASK" ]; then ARGS+=(--task "$TASK"); fi
+          if [ -n "$OVERLAY" ]; then ARGS+=(--overlay "$OVERLAY"); fi
+          if [ "$JUDGE" != "true" ]; then ARGS+=(--no-judge); fi
+          mkdir -p target/eval
+          set -o pipefail
+          if [ "$PROVIDER" = "claude-code" ]; then
+            if [ -z "$CLAUDE_TOKEN" ]; then echo "::error::no CLAUDE_CODE_OAUTH_TOKEN secret: run \`claude setup-token\` and add it to the ai environment"; exit 1; fi
+            # The subscription token must be used, so no API key may be set.
+            unset ANTHROPIC_API_KEY
+            export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN" ONTO_AGENT=claude-code ONTO_CLAUDE_MODEL="$MODEL"
+            # The simulated person answers short questions: a small model is enough. The
+            # judge decides the scores; on Haiku it once gave a verdict its own reason
+            # contradicted, so it runs on Sonnet.
+            export ONTO_JUDGE_MODEL=sonnet ONTO_HUMAN_MODEL=haiku
+            echo "provider=claude-code model=${MODEL:-default} runs=$RUNS"
+            cargo run -p onto-testkit --features llm --bin onto-eval -- "${ARGS[@]}" 2>&1 | tee target/eval/live.log
+            exit 0
+          fi
+          case "$PROVIDER" in
+            gemini)     BASE="https://generativelanguage.googleapis.com/v1beta/openai"; KEY="$GEMINI_API_KEY";     DEFAULT="gemini-flash-latest";      PACE=5 ;;
+            groq)       BASE="https://api.groq.com/openai/v1";                          KEY="$GROQ_API_KEY";       DEFAULT="openai/gpt-oss-120b";      PACE=30 ;;
+            openrouter) BASE="https://openrouter.ai/api/v1";                            KEY="$OPENROUTER_API_KEY"; DEFAULT="openai/gpt-oss-120b:free"; PACE=20 ;;
+            local)      BASE="http://127.0.0.1:8080/v1";                                KEY="";                    DEFAULT="$LOCAL_MODEL_FILE";        PACE=""; MODEL="" ;;
+            custom)     BASE="$CUSTOM_BASE_URL";                                        KEY="$CUSTOM_API_KEY";     DEFAULT="";                         PACE="" ;;
+          esac
+          # Pace requests below the provider's per-minute limit instead of hitting it.
+          export ONTO_LLM_RPM="${RPM:-$PACE}"
+          # Hosted providers answer within seconds; an overloaded one can hang, so
+          # give up on a request after 2 minutes (and retry). A CPU model needs longer.
+          # A conversation on a CPU model can take far longer than the default 15 minutes.
+          if [ "$PROVIDER" = "local" ]; then export ONTO_LLM_TIMEOUT_SECS=900 ONTO_RUN_TIMEOUT_MINS=90; else export ONTO_LLM_TIMEOUT_SECS=120; fi
+          if [ -z "$BASE" ]; then echo "::error::base_url is required for the custom provider"; exit 1; fi
+          if [ "$PROVIDER" != "local" ] && [ -z "$KEY" ]; then
+            echo "::error::no API key: add the repository secret for the $PROVIDER provider (see the comment at the top of eval.yml)"; exit 1
+          fi
+          export ONTO_LLM_BASE_URL="$BASE" ONTO_LLM_API_KEY="$KEY" ONTO_LLM_MODEL="${MODEL:-$DEFAULT}"
+          if [ -z "$ONTO_LLM_MODEL" ]; then echo "::error::set the model input"; exit 1; fi
+          echo "provider=$PROVIDER model=$ONTO_LLM_MODEL runs=$RUNS requests_per_minute=${ONTO_LLM_RPM:-unlimited} request_timeout=${ONTO_LLM_TIMEOUT_SECS}s"
+          if [ -n "$MAX_REQUESTS" ]; then ARGS+=(--max-requests "$MAX_REQUESTS"); fi
+          # The live conversation log goes to the job output and, for cancelled
+          # runs too, to target/eval/live.log in the uploaded artifact.
+          cargo run -p onto-testkit --features llm --bin onto-eval -- "${ARGS[@]}" 2>&1 | tee target/eval/live.log
+
+      - name: Summary
+        if: always()
+        # Scores, then every conversation in full, on the run's Summary page.
+        # GitHub caps a step summary at 1 MiB, so it is trimmed if needed.
+        run: |
+          {
+            cat target/eval/report.md 2>/dev/null || echo "_No report: the run did not finish. See live.log in the artifact._"
+            echo
+            echo "# Conversations"
+            for f in target/eval/transcripts/*.md; do [ -f "$f" ] && { cat "$f"; echo; }; done
+          } | head -c 1000000 >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-${{ github.run_id }}
+          path: |
+            target/eval/
+            ~/llama/server.log

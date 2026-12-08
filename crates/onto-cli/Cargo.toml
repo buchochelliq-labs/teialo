@@ -1,0 +1,29 @@
+[package]
+name = "onto-cli"
+description = "The `onto` command: sync sources, inspect the ontology, review proposals, serve MCP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Published to crates.io (rab.yml).
+publish = true
+readme = "README.md"
+license.workspace = true
+
+[[bin]]
+name = "onto"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+onto-core.workspace = true
+onto-mcp.workspace = true
+onto-store.workspace = true
+onto-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
