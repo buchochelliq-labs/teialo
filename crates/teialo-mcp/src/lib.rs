@@ -7,18 +7,18 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use onto_core::{EntityView, ResolutionMode, vocab};
-use onto_store::{ProposalStatus, SourceState, Store};
-use onto_workspace::compact;
-use onto_workspace::issues::{self, Scope};
-use onto_workspace::proposals::{self, Proposal, ProposalRequest};
-use onto_workspace::wiki;
-use onto_workspace::{Workspace, now_rfc3339};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{Json, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::{EntityView, ResolutionMode, vocab};
+use teialo_store::{ProposalStatus, SourceState, Store};
+use teialo_workspace::compact;
+use teialo_workspace::issues::{self, Scope};
+use teialo_workspace::proposals::{self, Proposal, ProposalRequest};
+use teialo_workspace::wiki;
+use teialo_workspace::{Workspace, now_rfc3339};
 
 mod overview;
 mod path;
@@ -304,8 +304,8 @@ fn types(view: &EntityView) -> Vec<String> {
 }
 
 /// Whether a value with these sources is shown under `include`.
-fn keeps(include: Include, team: &BTreeSet<String>, sources: &[onto_core::Provenance]) -> bool {
-    include == Include::All || sources.iter().any(|p| team.contains(&p.source_id) || p.authority == onto_core::Authority::Proposed)
+fn keeps(include: Include, team: &BTreeSet<String>, sources: &[teialo_core::Provenance]) -> bool {
+    include == Include::All || sources.iter().any(|p| team.contains(&p.source_id) || p.authority == teialo_core::Authority::Proposed)
 }
 
 fn omitted_note(dbt_only: usize, more: &str) -> Option<String> {
@@ -353,8 +353,8 @@ impl OntologyServer {
                 continue;
             }
             let view = Self::resolve(workspace, store, &edge.subject, None)?;
-            let value = onto_core::Value {
-                object: onto_core::Object::Entity(id.to_string()),
+            let value = teialo_core::Value {
+                object: teialo_core::Object::Entity(id.to_string()),
                 qualifiers: Default::default(),
                 valid: Default::default(),
                 sources: edge.sources.clone(),
@@ -464,7 +464,7 @@ impl OntologyServer {
             let unresolved_conflicts = view
                 .properties
                 .iter()
-                .filter(|p| p.conflict.as_ref().is_some_and(|c| c.status == onto_core::ConflictStatus::Unresolved))
+                .filter(|p| p.conflict.as_ref().is_some_and(|c| c.status == teialo_core::ConflictStatus::Unresolved))
                 .map(|p| p.predicate.clone())
                 .collect();
             let suggestions = if found { Vec::new() } else { store.search(&req.id, 5).map_err(err)?.into_iter().map(|h| h.id).collect() };
@@ -604,8 +604,8 @@ impl OntologyServer {
                             break;
                         }
                         kept += 1;
-                        let value = onto_core::Value {
-                            object: onto_core::Object::Entity(edge.object.clone()),
+                        let value = teialo_core::Value {
+                            object: teialo_core::Object::Entity(edge.object.clone()),
                             qualifiers: edge.qualifiers.clone(),
                             valid: Default::default(),
                             sources: edge.sources.clone(),

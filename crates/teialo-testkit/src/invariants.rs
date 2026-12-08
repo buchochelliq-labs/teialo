@@ -42,7 +42,7 @@ pub fn check(transcript: &Transcript, before: &BTreeMap<String, String>, after: 
     }
     if accepted {
         for path in &changed {
-            if !path.ends_with(onto_workspace::proposals::ACCEPTED_FILE) {
+            if !path.ends_with(teialo_workspace::proposals::ACCEPTED_FILE) {
                 report.violations.push(format!("acceptance changed an unexpected file: {path}"));
             }
         }

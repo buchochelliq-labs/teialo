@@ -9,8 +9,8 @@
 
 use std::collections::BTreeMap;
 
-use onto_core::{Authority, EntityView, vocab};
-use onto_store::Store;
+use teialo_core::{Authority, EntityView, vocab};
+use teialo_store::Store;
 
 use crate::compact;
 use crate::workspace::{Result, Workspace};
@@ -147,7 +147,7 @@ pub fn line(view: &EntityView, affects: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use onto_core::{Claim, Layer, Provenance, Record, Resolver, Schema};
+    use teialo_core::{Claim, Layer, Provenance, Record, Resolver, Schema};
 
     use super::*;
 

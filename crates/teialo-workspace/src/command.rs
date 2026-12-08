@@ -8,9 +8,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use onto_core::digest::hex_sha256;
-use onto_core::{Authority, Claim, Layer, Page, Provenance, Record, Source, SourceError, SourceInfo};
 use serde::Deserialize;
+use teialo_core::digest::hex_sha256;
+use teialo_core::{Authority, Claim, Layer, Page, Provenance, Record, Source, SourceError, SourceInfo};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

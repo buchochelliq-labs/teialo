@@ -8,11 +8,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use onto_core::{ConflictStatus, EntityView, Object, vocab};
-use onto_store::Store;
-use onto_workspace::{Workspace, compact, now_rfc3339};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::{ConflictStatus, EntityView, Object, vocab};
+use teialo_store::Store;
+use teialo_workspace::{Workspace, compact, now_rfc3339};
 
 pub const OVERVIEW_CHARS: u32 = 8_000;
 pub const MAX_OVERVIEW_CHARS: u32 = 20_000;
@@ -406,7 +406,7 @@ pub fn team_wide_standards(workspace: &Workspace, store: &Store, as_of: Option<S
 }
 
 /// The status of each source as one line.
-pub fn source_line(source: &onto_store::SourceState) -> String {
+pub fn source_line(source: &teialo_store::SourceState) -> String {
     format!(
         "{}: {} layer, {}, version {}, synced {}, {} records",
         source.source_id,

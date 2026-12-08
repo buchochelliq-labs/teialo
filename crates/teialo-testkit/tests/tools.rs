@@ -2,9 +2,9 @@
 //! tools. Size counts what a model is sent: names, descriptions, input
 //! schemas and the server instructions.
 
-use onto_testkit::fixture::ods_available;
-use onto_testkit::{Fixture, Session};
 use serde_json::json;
+use teialo_testkit::fixture::ods_available;
+use teialo_testkit::{Fixture, Session};
 
 /// 9,040 characters before #64 (eight tools); 8,417 after it.
 const MAX_TOOL_CHARS: usize = 8_500;

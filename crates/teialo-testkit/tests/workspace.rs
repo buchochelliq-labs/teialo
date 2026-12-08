@@ -2,8 +2,8 @@
 
 use std::process::Command;
 
-use onto_testkit::Fixture;
-use onto_workspace::{SyncOptions, SyncOutcome};
+use teialo_testkit::Fixture;
+use teialo_workspace::{SyncOptions, SyncOutcome};
 
 fn commit_central(fixture: &Fixture, file: &str, body: &str) {
     std::fs::write(fixture.central.join("packs/core").join(file), body).unwrap();
@@ -18,7 +18,7 @@ fn label(fixture: &Fixture, id: &str) -> Option<String> {
     let workspace = fixture.workspace().unwrap();
     let store = workspace.open_store().unwrap();
     let records = store.records_about(id).unwrap();
-    workspace.resolver(None).resolve_entity(id, &records, &workspace.schema(&store).unwrap()).text(onto_core::vocab::LABEL).map(str::to_string)
+    workspace.resolver(None).resolve_entity(id, &records, &workspace.schema(&store).unwrap()).text(teialo_core::vocab::LABEL).map(str::to_string)
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn command_sources_cannot_choose_their_identity() {
     let records = store.records_about("table:orders").unwrap();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].provenance.source_id, "catalog");
-    assert_eq!(records[0].provenance.authority, onto_core::Authority::Observed);
+    assert_eq!(records[0].provenance.authority, teialo_core::Authority::Observed);
     assert_eq!(records[0].provenance.locator.as_deref(), Some("catalog://main.shop.orders"));
 }
 

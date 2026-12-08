@@ -4,9 +4,9 @@
 //! Needs the `ods` CLI (`pip install opendatasuite==0.0.2`, or `TEIALO_ODS_BIN`).
 //! CI installs it; locally the test skips with a message when it is missing.
 
-use onto_testkit::fixture::ods_available;
-use onto_testkit::{Fixture, Session, invariants};
 use serde_json::{Value, json};
+use teialo_testkit::fixture::ods_available;
+use teialo_testkit::{Fixture, Session, invariants};
 
 fn property<'a>(entity: &'a Value, predicate: &str) -> &'a Value {
     entity["entity"]["properties"].as_array().unwrap().iter().find(|p| p["predicate"] == predicate).unwrap_or_else(|| panic!("no {predicate} in {entity}"))
@@ -80,7 +80,7 @@ fn a_missing_ods_is_reported_and_other_sources_still_sync() {
          [[source]]\nid = \"repo\"\nlayer = \"repository\"\nkind = \"pack\"\npath = \".ontology\"\n",
     )
     .unwrap();
-    let workspace = onto_workspace::Workspace::load(dir.path()).unwrap();
+    let workspace = teialo_workspace::Workspace::load(dir.path()).unwrap();
     workspace.trust("dbt").unwrap();
     let mut store = workspace.open_store().unwrap();
     let reports = workspace.sync(&mut store, &Default::default()).unwrap();

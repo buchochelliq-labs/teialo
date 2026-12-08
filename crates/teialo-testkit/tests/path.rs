@@ -1,8 +1,8 @@
 //! ontology_path (#14): the shortest paths between two entities.
 
-use onto_testkit::fixture::ods_available;
-use onto_testkit::{Fixture, Session};
 use serde_json::{Value, json};
+use teialo_testkit::fixture::ods_available;
+use teialo_testkit::{Fixture, Session};
 
 async fn path(session: &mut Session, args: Value) -> Value {
     let (ok, result) = session.call("ontology_path", args).await.unwrap();

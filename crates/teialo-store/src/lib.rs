@@ -8,10 +8,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::Path;
 
-use onto_core::{Authority, Claim, Layer, Provenance, Record, vocab};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::{Authority, Claim, Layer, Provenance, Record, vocab};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

@@ -130,8 +130,8 @@ impl Digest {
     }
 
     /// The options `teialo context` renders it with, for a session that opens with `question`.
-    pub fn options(self, question: &str) -> onto_workspace::digest::DigestOptions {
-        use onto_workspace::digest::DigestOptions;
+    pub fn options(self, question: &str) -> teialo_workspace::digest::DigestOptions {
+        use teialo_workspace::digest::DigestOptions;
         match self {
             Digest::Full => DigestOptions::default(),
             Digest::Index => DigestOptions::index(),
@@ -814,7 +814,7 @@ async fn converse(
         Some(kind) => {
             let workspace = fixture.workspace()?;
             let store = workspace.open_store()?;
-            Some(onto_workspace::digest::render(&workspace, &store, &kind.options(script.prompt))?)
+            Some(teialo_workspace::digest::render(&workspace, &store, &kind.options(script.prompt))?)
         }
         None => None,
     };

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use onto_workspace::{SyncOptions, SyncOutcome, Workspace};
+use teialo_workspace::{SyncOptions, SyncOutcome, Workspace};
 use tempfile::TempDir;
 
 /// Repository root (the directory with `packs/` and `fixtures/`).
@@ -126,7 +126,7 @@ fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> Resul
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         let rel = path.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
-        if rel == onto_workspace::workspace::STATE_DIR {
+        if rel == teialo_workspace::workspace::STATE_DIR {
             continue;
         }
         if path.is_dir() {

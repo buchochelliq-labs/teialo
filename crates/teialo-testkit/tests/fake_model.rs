@@ -3,11 +3,11 @@
 
 #![cfg(feature = "llm")]
 
-use onto_testkit::agent::{ModelConfig, Reply, ScriptedHuman, run_episode};
-use onto_testkit::agent::{RequestBudget, is_budget_exhausted};
-use onto_testkit::fake_model::{error, error_with_body, say, serve as fake_model, tool_call};
-use onto_testkit::{Event, Fixture, Session, invariants};
 use serde_json::json;
+use teialo_testkit::agent::{ModelConfig, Reply, ScriptedHuman, run_episode};
+use teialo_testkit::agent::{RequestBudget, is_budget_exhausted};
+use teialo_testkit::fake_model::{error, error_with_body, say, serve as fake_model, tool_call};
+use teialo_testkit::{Event, Fixture, Session, invariants};
 
 #[tokio::test]
 async fn model_loop_drives_tools_and_respects_the_human() {

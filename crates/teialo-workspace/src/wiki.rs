@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use onto_core::digest::hex_sha256;
-use onto_core::{Authority, Claim, Layer, Page, Provenance, Record, Source, SourceError, SourceInfo, vocab};
-use onto_store::Store;
+use teialo_core::digest::hex_sha256;
+use teialo_core::{Authority, Claim, Layer, Page, Provenance, Record, Source, SourceError, SourceInfo, vocab};
+use teialo_store::Store;
 
 use crate::compact::instruction_like;
 
@@ -84,7 +84,7 @@ impl LinkIndex {
 
     /// Ids, labels and aliases in `store`, leaving out records from `skip`
     /// (the wiki sources themselves).
-    pub fn from_store(store: &Store, skip: &BTreeSet<String>) -> Result<Self, onto_store::StoreError> {
+    pub fn from_store(store: &Store, skip: &BTreeSet<String>) -> Result<Self, teialo_store::StoreError> {
         let mut index = Self::default();
         for predicate in [vocab::LABEL, vocab::ALIAS] {
             for record in store.records_with_predicate(predicate)? {
@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(find(&records, concept, "verified")[0].claim.object.as_text(), Some("2026-01-03"));
         let cites = &find(&records, concept, CITES)[0].claim.object;
         assert_eq!(
-            onto_core::Object::Literal(serde_json::json!([
+            teialo_core::Object::Literal(serde_json::json!([
                 "raw/articles/2026-01-01-sample-article.md",
                 "raw/papers/2026-01-01-sample-paper.md",
                 "raw/articles/2026-01-03-Title Cased Source.md"
@@ -506,7 +506,7 @@ mod tests {
         let about: BTreeSet<&str> = find(&records, doc, ABOUT).iter().filter_map(|r| r.claim.object.entity()).collect();
         assert_eq!(about, BTreeSet::from(["concept:mrr", "model.saas.fct_mrr", "concept:revenue"]));
         assert_eq!(find(&records, doc, LINKS_TO)[0].claim.object.entity(), Some("wiki:research/glossary"));
-        assert_eq!(find(&records, doc, "unmatched_links")[0].claim.object, onto_core::Object::Literal(serde_json::json!(["Churn notes"])));
+        assert_eq!(find(&records, doc, "unmatched_links")[0].claim.object, teialo_core::Object::Literal(serde_json::json!(["Churn notes"])));
         assert_eq!(find(&records, doc, MISSING_PROVENANCE).len(), 1);
 
         // No front matter: the file name is the label and the first paragraph the definition.

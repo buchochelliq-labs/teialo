@@ -33,5 +33,5 @@ required-features = ["llm"]
 
 [[bin]]
 name = "teialo-eval"
-path = "src/bin/onto_eval.rs"
+path = "src/bin/teialo_eval.rs"
 required-features = ["llm"]

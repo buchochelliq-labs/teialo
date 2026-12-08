@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use onto_core::{Layer, Record, ResolutionMode, Resolver, Schema, Source, vocab};
-use onto_store::{SourceState, Store, StoreError};
 use serde::Serialize;
+use teialo_core::{Layer, Record, ResolutionMode, Resolver, Schema, Source, vocab};
+use teialo_store::{SourceState, Store, StoreError};
 
 use crate::command::CommandSource;
 use crate::config::{CONFIG_FILE, Config, SourceConfig, SourceKind};
@@ -206,7 +206,7 @@ impl Workspace {
                     pinned: if locked { pinned } else { None },
                 })
             }
-            SourceKind::Ods { project_dir, target_dir, command, infer } => Box::new(onto_ods::OdsSource {
+            SourceKind::Ods { project_dir, target_dir, command, infer } => Box::new(teialo_ods::OdsSource {
                 id: source.id.clone(),
                 layer: source.layer,
                 command: command.clone(),

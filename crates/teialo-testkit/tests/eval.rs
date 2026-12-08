@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
-use onto_testkit::Event;
-use onto_testkit::agent::ModelConfig;
-use onto_testkit::eval::errors;
-use onto_testkit::eval::{Agent, Cast, Condition, Digest, Exploration, ODS_GUIDANCE, Outcome, SYSTEM_PROMPT, Task, report, run_task, system_prompt};
-use onto_testkit::fake_model::{error, say, serve, tool_call};
-use onto_testkit::fixture::{ods_available, repo_root};
 use serde_json::json;
+use teialo_testkit::Event;
+use teialo_testkit::agent::ModelConfig;
+use teialo_testkit::eval::errors;
+use teialo_testkit::eval::{Agent, Cast, Condition, Digest, Exploration, ODS_GUIDANCE, Outcome, SYSTEM_PROMPT, Task, report, run_task, system_prompt};
+use teialo_testkit::fake_model::{error, say, serve, tool_call};
+use teialo_testkit::fixture::{ods_available, repo_root};
 
 fn config(base_url: String) -> ModelConfig {
     ModelConfig {
@@ -127,7 +127,7 @@ async fn an_exhausted_quota_marks_the_run_so_the_runner_stops() {
     let tasks = Task::load_dir(&repo_root().join("evals")).unwrap();
     let task = tasks.iter().find(|t| t.name == "customer-grain-proposal").unwrap();
     let quota = json!({ "error": { "code": 429, "details": [{ "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] } });
-    let (agent_url, _) = serve(vec![onto_testkit::fake_model::error_with_body(429, quota)]).await;
+    let (agent_url, _) = serve(vec![teialo_testkit::fake_model::error_with_body(429, quota)]).await;
     let result = run_task(task, Condition::ONTOLOGY_ONLY, 1, Cast::new(&Agent::Api(config(agent_url)))).await.unwrap();
     assert!(result.budget_exhausted);
     assert!(result.error.as_deref().unwrap().contains("daily quota"));
@@ -139,7 +139,7 @@ async fn conversations_render_as_a_readable_chat() {
     let task = tasks.iter().find(|t| t.name == "customer-grain-proposal").unwrap();
     let (agent_url, _) = serve(vec![tool_call("1", "ontology_entity", json!({ "id": "concept:customer" })), say("A customer is an account holder.")]).await;
     let result = run_task(task, Condition::ONTOLOGY_ONLY, 1, Cast::new(&Agent::Api(config(agent_url)))).await.unwrap();
-    let chat = onto_testkit::eval::render_chat("customer / ontology_only / run 1", &result);
+    let chat = teialo_testkit::eval::render_chat("customer / ontology_only / run 1", &result);
     assert!(chat.contains("**🧑 Person:** I'm designing the customer dimension"), "{chat}");
     assert!(chat.contains("🔧 **ontology_entity**"));
     assert!(chat.contains("\"id\": \"concept:customer\""), "arguments are shown in full");
@@ -242,7 +242,7 @@ fn new_tasks_need_the_ontology_by_construction() {
 
 #[test]
 fn characters_read_count_what_the_agent_received() {
-    use onto_testkit::{Event, Transcript};
+    use teialo_testkit::{Event, Transcript};
     let transcript = Transcript {
         events: vec![
             Event::ToolCall { tool: "ontology_entity".into(), arguments: json!({ "id": "a" }), ok: true, result: json!("x".repeat(10_000)) },
@@ -431,7 +431,7 @@ async fn a_fact_accepted_in_one_session_is_used_in_the_next() {
 
 #[test]
 fn repeated_runs_report_their_spread() {
-    use onto_testkit::eval::{CriterionResult, RunResult};
+    use teialo_testkit::eval::{CriterionResult, RunResult};
     let run = |n: usize, outcomes: &[Outcome]| {
         let task = Task::load_dir(&repo_root().join("evals")).unwrap().into_iter().find(|t| t.name == "order-events-fan-out").unwrap();
         let mut r = RunResult::not_run(&task, Condition::BOTH, n, "");
@@ -453,7 +453,7 @@ fn repeated_runs_report_their_spread() {
 
 #[test]
 fn the_report_compares_conditions_on_paired_tasks_and_separates_held_out_ones() {
-    use onto_testkit::eval::{CriterionResult, RunResult};
+    use teialo_testkit::eval::{CriterionResult, RunResult};
     let tasks = Task::load_dir(&repo_root().join("evals")).unwrap();
     let run = |task: &str, condition: Condition, n: usize, pass: bool, split: Option<&str>| {
         let task = tasks.iter().find(|t| t.name == task).unwrap();
@@ -487,7 +487,7 @@ fn the_report_compares_conditions_on_paired_tasks_and_separates_held_out_ones() 
 
     // Two runs of the same tasks compared per condition.
     let worse: Vec<RunResult> = results.iter().filter(|r| r.split.is_none()).map(|r| run(&r.task, r.condition, r.run, false, None)).collect();
-    let compared = onto_testkit::stats::compare(&results, &worse, ("with", "without"));
+    let compared = teialo_testkit::stats::compare(&results, &worse, ("with", "without"));
     assert!(compared.contains("| both | 3 | 100% | 0% | +100 [+100, +100] | – |"), "{compared}");
 }
 
@@ -500,8 +500,8 @@ fn every_task_split_is_known() {
 
 #[test]
 fn reliability_counts_only_complete_runs_and_a_common_k() {
-    use onto_testkit::eval::{CriterionResult, RunResult};
-    use onto_testkit::stats::{scores, summarize};
+    use teialo_testkit::eval::{CriterionResult, RunResult};
+    use teialo_testkit::stats::{scores, summarize};
     let tasks = Task::load_dir(&repo_root().join("evals")).unwrap();
     let run = |task: &str, n: usize, outcomes: &[Outcome]| {
         let task = tasks.iter().find(|t| t.name == task).unwrap();
@@ -529,7 +529,7 @@ fn reliability_counts_only_complete_runs_and_a_common_k() {
 fn results_from_before_token_counts_still_load() {
     // A results.json written before `tokens`, `exploration` and friends existed.
     let old = r#"[{"task": "orders-fact-grain", "condition": "both", "run": 1, "criteria": [{"id": "grain", "outcome": "pass", "detail": ""}]}]"#;
-    let results: Vec<onto_testkit::eval::RunResult> = serde_json::from_str(old).unwrap();
+    let results: Vec<teialo_testkit::eval::RunResult> = serde_json::from_str(old).unwrap();
     assert!(report(&results).contains("| both | 1 | 100% [100%, 100%]"));
 }
 
@@ -538,7 +538,7 @@ fn results_from_before_token_counts_still_load() {
 /// as cheaper.
 #[test]
 fn the_report_shows_context_size_and_score_per_input_token() {
-    use onto_testkit::eval::{CriterionResult, RunResult};
+    use teialo_testkit::eval::{CriterionResult, RunResult};
     let task = Task::load_dir(&repo_root().join("evals")).unwrap().into_iter().find(|t| t.name == "order-events-fan-out").unwrap();
     let run = |condition: &str, chars: usize, input: u64, pass: bool| {
         let mut r = RunResult::not_run(&task, condition.parse().unwrap(), 1, "");

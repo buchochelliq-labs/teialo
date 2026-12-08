@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use onto_testkit::fixture::repo_root;
-use onto_testkit::{Fixture, Session};
+use teialo_testkit::fixture::repo_root;
+use teialo_testkit::{Fixture, Session};
 
 fn mentioned_tools(text: &str) -> BTreeSet<String> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))

@@ -6,8 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use onto_core::{ConflictStatus, EntityView, Object, Value, vocab};
-use onto_store::Store;
+use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
+use teialo_store::Store;
 
 use crate::config::SourceKind;
 use crate::workspace::{Result, Workspace};

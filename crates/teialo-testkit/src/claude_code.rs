@@ -34,7 +34,7 @@ pub struct ClaudeCodeConfig {
     /// Agentic turns per invocation (`--max-turns`).
     pub max_turns: usize,
     /// The `teialo` executable that serves the fixture over MCP.
-    pub onto_bin: PathBuf,
+    pub teialo_bin: PathBuf,
     /// Longest one `claude -p` invocation may take.
     pub timeout: Duration,
 }
@@ -48,7 +48,7 @@ impl ClaudeCodeConfig {
             bin: var("TEIALO_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
             model: var("TEIALO_CLAUDE_MODEL"),
             max_turns: 12,
-            onto_bin: var("TEIALO_BIN").map(PathBuf::from).unwrap_or_else(|| crate::fixture::repo_root().join("target/debug/teialo")),
+            teialo_bin: var("TEIALO_BIN").map(PathBuf::from).unwrap_or_else(|| crate::fixture::repo_root().join("target/debug/teialo")),
             timeout: Duration::from_secs(600),
         }
     }
@@ -67,7 +67,7 @@ impl Server {
     pub fn teialo(config: &ClaudeCodeConfig, fixture: &Fixture) -> Self {
         Server {
             name: "teialo".into(),
-            command: config.onto_bin.to_string_lossy().into_owned(),
+            command: config.teialo_bin.to_string_lossy().into_owned(),
             args: vec!["--root".into(), fixture.root.to_string_lossy().into_owned(), "mcp".into()],
         }
     }
@@ -302,9 +302,9 @@ pub async fn run_episode(
             Reply::AcceptLastProposal { by, then } => {
                 let accepted = match last_proposal(transcript) {
                     Some(digest) => {
-                        let workspace = onto_workspace::Workspace::load(&fixture.root)?;
+                        let workspace = teialo_workspace::Workspace::load(&fixture.root)?;
                         let mut store = workspace.open_store()?;
-                        onto_workspace::proposals::accept(&workspace, &mut store, &digest, &by)?;
+                        teialo_workspace::proposals::accept(&workspace, &mut store, &digest, &by)?;
                         transcript.events.push(Event::HumanAction { action: "accept".into(), detail: json!({ "digest": digest, "by": by }) });
                         chat(format!("USER ACTION: accepted proposal {digest}"));
                         format!("I accepted proposal {digest} with the teialo CLI.")

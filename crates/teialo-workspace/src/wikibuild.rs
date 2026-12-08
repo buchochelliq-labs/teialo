@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use onto_core::{Authority, ConflictStatus, EntityView, Object, Value, vocab};
-use onto_store::{ProposalStatus, Store};
+use teialo_core::{Authority, ConflictStatus, EntityView, Object, Value, vocab};
+use teialo_store::{ProposalStatus, Store};
 
 use crate::compact::{instruction_marker, predicate};
 use crate::issues::{self, Scope};
@@ -276,7 +276,7 @@ pub fn build(workspace: &Workspace, store: &Store) -> Result<BTreeMap<String, St
 
 /// `**name** (status):` and one line per candidate with its citation, the
 /// candidate lines indented by `indent`.
-fn disagreement(pages: &Pages, name: &str, conflict: &onto_core::Conflict, path: &str, indent: &str) -> String {
+fn disagreement(pages: &Pages, name: &str, conflict: &teialo_core::Conflict, path: &str, indent: &str) -> String {
     let status = match &conflict.status {
         ConflictStatus::ResolvedByPriority { selected_source } => format!("settled by source priority in favour of {selected_source}"),
         ConflictStatus::Unresolved => "**unresolved**: the owners must agree".to_string(),

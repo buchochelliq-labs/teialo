@@ -1,9 +1,9 @@
 //! Wiki sources (#49): articles are background about the team's entities,
 //! never the team's agreed facts.
 
-use onto_testkit::{Fixture, Session};
-use onto_workspace::digest::{DigestOptions, render};
 use serde_json::json;
+use teialo_testkit::{Fixture, Session};
+use teialo_workspace::digest::{DigestOptions, render};
 
 const MRR_HISTORY: &str = "wiki:notes/metrics/mrr-history";
 const CHURN_NOTES: &str = "wiki:notes/metrics/churn-notes";
@@ -108,10 +108,10 @@ fn the_digest_leaves_articles_out() {
 /// they need is in its articles, reachable from the concept, and nowhere else.
 #[tokio::test]
 async fn the_wiki_eval_overlay_puts_its_answer_only_in_the_wiki() {
-    if !onto_testkit::fixture::ods_available() {
+    if !teialo_testkit::fixture::ods_available() {
         return;
     }
-    let overlay = onto_testkit::fixture::repo_root().join("evals/overlays/saas-team-wiki");
+    let overlay = teialo_testkit::fixture::repo_root().join("evals/overlays/saas-team-wiki");
     let fixture = Fixture::with_overlay("saas", Some(&overlay)).unwrap();
     let mut session = Session::start(&fixture).await.unwrap();
     let (ok, mrr) = session.call("ontology_entity", json!({ "id": "concept:mrr" })).await.unwrap();
@@ -145,7 +145,7 @@ async fn the_wiki_eval_overlay_puts_its_answer_only_in_the_wiki() {
         assert!(!digest.contains(detail), "{detail} is in the digest");
     }
     for file in ["fixtures/saas/target/manifest.json", "fixtures/saas/.ontology/concepts.yaml"] {
-        let text = std::fs::read_to_string(onto_testkit::fixture::repo_root().join(file)).unwrap();
+        let text = std::fs::read_to_string(teialo_testkit::fixture::repo_root().join(file)).unwrap();
         for detail in ["38%", "March 2025", "2025-03-01", "tracking v2", "Q1 2027", "VP Sales"] {
             assert!(!text.contains(detail), "{detail} in {file}");
         }

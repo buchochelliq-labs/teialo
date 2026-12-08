@@ -6,9 +6,9 @@
 //! reported, and the transcript is written for review or promotion to a replay
 //! fixture.
 
-use onto_testkit::agent::{ModelConfig, Reply, ScriptedHuman, run_episode};
-use onto_testkit::fixture::repo_root;
-use onto_testkit::{Fixture, Session, invariants};
+use teialo_testkit::agent::{ModelConfig, Reply, ScriptedHuman, run_episode};
+use teialo_testkit::fixture::repo_root;
+use teialo_testkit::{Fixture, Session, invariants};
 
 const SYSTEM: &str = "You are a data-modelling assistant. Use the ontology tools before answering. Be concise.";
 

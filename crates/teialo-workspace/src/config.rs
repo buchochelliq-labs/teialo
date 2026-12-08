@@ -1,5 +1,5 @@
-use onto_core::{Authority, Layer, ResolutionMode};
 use serde::{Deserialize, Serialize};
+use teialo_core::{Authority, Layer, ResolutionMode};
 
 pub const CONFIG_FILE: &str = "teialo.toml";
 

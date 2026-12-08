@@ -17,8 +17,8 @@
 
 use std::collections::BTreeSet;
 
-use onto_core::{Conflict, ConflictStatus, EntityView, Object, Property, Value, vocab};
-use onto_store::{ProposalStatus, Store};
+use teialo_core::{Conflict, ConflictStatus, EntityView, Object, Property, Value, vocab};
+use teialo_store::{ProposalStatus, Store};
 
 use crate::issues::{self, Scope};
 use crate::proposals;

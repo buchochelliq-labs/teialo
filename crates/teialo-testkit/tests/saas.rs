@@ -1,12 +1,12 @@
 //! The pilot fixture: a made-up B2B SaaS dbt project (billing, product usage,
 //! CRM) whose team facts span finance, product and sales.
 
-use onto_core::Object;
-use onto_testkit::fixture::{ods_available, repo_root};
-use onto_testkit::{Fixture, Session};
-use onto_workspace::digest::{DigestOptions, render};
-use onto_workspace::proposals::{ProposalRequest, accept, prepare};
 use serde_json::json;
+use teialo_core::Object;
+use teialo_testkit::fixture::{ods_available, repo_root};
+use teialo_testkit::{Fixture, Session};
+use teialo_workspace::digest::{DigestOptions, render};
+use teialo_workspace::proposals::{ProposalRequest, accept, prepare};
 
 #[test]
 fn the_saas_digest_carries_the_teams_definitions_and_disagreements() {
@@ -145,12 +145,12 @@ async fn a_fixed_known_issue_is_history_not_a_warning() {
 /// guess, to test whether agents use authority labels at all.
 #[tokio::test]
 async fn the_authority_ablation_marks_every_team_fact_inferred() {
-    if !onto_testkit::fixture::ods_available() {
+    if !teialo_testkit::fixture::ods_available() {
         return;
     }
-    let overlay = onto_testkit::fixture::repo_root().join("evals/overlays/saas-authority-inferred");
-    let fixture = onto_testkit::Fixture::with_overlay("saas", Some(&overlay)).unwrap();
-    let mut session = onto_testkit::Session::start(&fixture).await.unwrap();
+    let overlay = teialo_testkit::fixture::repo_root().join("evals/overlays/saas-authority-inferred");
+    let fixture = teialo_testkit::Fixture::with_overlay("saas", Some(&overlay)).unwrap();
+    let mut session = teialo_testkit::Session::start(&fixture).await.unwrap();
     let (_, mrr) = session.call("ontology_entity", serde_json::json!({ "id": "concept:mrr" })).await.unwrap();
     let facts = mrr["facts"].to_string();
     assert!(facts.contains("[repo inferred]") && !facts.contains("repo reviewed"), "{mrr}");

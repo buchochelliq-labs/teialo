@@ -1,8 +1,8 @@
 //! Tier 3 feeds tier 1: a recorded transcript replays deterministically.
 
-use onto_testkit::fixture::repo_root;
-use onto_testkit::scenario::Scenario;
-use onto_testkit::{Fixture, Session, Transcript, replay};
+use teialo_testkit::fixture::repo_root;
+use teialo_testkit::scenario::Scenario;
+use teialo_testkit::{Fixture, Session, Transcript, replay};
 
 #[tokio::test]
 async fn recorded_transcripts_replay_on_a_fresh_fixture() {
@@ -23,7 +23,7 @@ async fn replay_detects_behaviour_changes() {
     let mut session = Session::start(&fixture).await.unwrap();
     session.call("ontology_search", serde_json::json!({"query": "client"})).await.unwrap();
     let mut recorded = session.close().await.unwrap();
-    if let onto_testkit::Event::ToolCall { result, .. } = &mut recorded.events[0] {
+    if let teialo_testkit::Event::ToolCall { result, .. } = &mut recorded.events[0] {
         result["hits"][0]["id"] = "concept:somebody-else".into();
     }
 
@@ -48,7 +48,7 @@ async fn recorded_evaluation_conversations_still_replay() {
                 .events
                 .into_iter()
                 .filter(|e| match e {
-                    onto_testkit::Event::ToolCall { tool, .. } => tool.starts_with("ontology_") && tool != "ontology_status",
+                    teialo_testkit::Event::ToolCall { tool, .. } => tool.starts_with("ontology_") && tool != "ontology_status",
                     _ => true,
                 })
                 .collect(),
@@ -60,12 +60,12 @@ async fn recorded_evaluation_conversations_still_replay() {
         if std::env::var_os("TEIALO_UPDATE_RECORDINGS").is_some() {
             // After an intended change: keep the conversation, take the ontology's new answers.
             let mut answers = replayed.events.iter().filter_map(|e| match e {
-                onto_testkit::Event::ToolCall { result, ok, .. } => Some((*ok, result.clone())),
+                teialo_testkit::Event::ToolCall { result, ok, .. } => Some((*ok, result.clone())),
                 _ => None,
             });
             let mut updated = Transcript::from_jsonl(&std::fs::read_to_string(&path).unwrap()).unwrap();
             for event in &mut updated.events {
-                if let onto_testkit::Event::ToolCall { tool, ok, result, .. } = event
+                if let teialo_testkit::Event::ToolCall { tool, ok, result, .. } = event
                     && tool.starts_with("ontology_")
                     && tool != "ontology_status"
                     && let Some((now_ok, now)) = answers.next()

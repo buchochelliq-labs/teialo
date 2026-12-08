@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use onto_mcp::OntologyServer;
-use onto_workspace::{Workspace, proposals};
 use rmcp::model::{CallToolRequestParams, Tool};
 use rmcp::service::RunningService;
 use rmcp::transport::TokioChildProcess;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
+use teialo_mcp::OntologyServer;
+use teialo_workspace::{Workspace, proposals};
 
 use crate::fixture::Fixture;
 use crate::transcript::{Event, Transcript};

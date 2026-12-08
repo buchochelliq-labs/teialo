@@ -15,13 +15,13 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use onto_testkit::Transcript;
-use onto_testkit::agent::{ModelConfig, RequestBudget};
-use onto_testkit::calibration;
-use onto_testkit::claude_code::ClaudeCodeConfig;
-use onto_testkit::eval::{Agent, Cast, Condition, RunResult, Task, errors, judge_conversation, render, render_chat, report, run_task};
-use onto_testkit::fixture::repo_root;
-use onto_testkit::human::PersonHistory;
+use teialo_testkit::Transcript;
+use teialo_testkit::agent::{ModelConfig, RequestBudget};
+use teialo_testkit::calibration;
+use teialo_testkit::claude_code::ClaudeCodeConfig;
+use teialo_testkit::eval::{Agent, Cast, Condition, RunResult, Task, errors, judge_conversation, render, render_chat, report, run_task};
+use teialo_testkit::fixture::repo_root;
+use teialo_testkit::human::PersonHistory;
 
 #[derive(Parser)]
 #[command(about = "Evaluate whether the ontology improves an agent's data-model design")]
@@ -214,7 +214,7 @@ async fn main() -> Result<()> {
         let load = |p: &PathBuf| -> Result<Vec<RunResult>> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) };
         let name = |p: &PathBuf| p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
         let (first, second) = (&paths[0], &paths[1]);
-        print!("{}", onto_testkit::stats::compare(&load(first)?, &load(second)?, (&name(first), &name(second))));
+        print!("{}", teialo_testkit::stats::compare(&load(first)?, &load(second)?, (&name(first), &name(second))));
         return Ok(());
     }
     if let Some(path) = &args.report {
@@ -226,7 +226,7 @@ async fn main() -> Result<()> {
     let simulated = args.human == HumanMode::Simulated;
     let (agent, judge, person) = if std::env::var("TEIALO_AGENT").is_ok_and(|a| a == "claude-code") {
         let config = ClaudeCodeConfig::from_env();
-        eprintln!("agent: Claude Code ({}), teialo at {}", config.model.as_deref().unwrap_or("default model"), config.onto_bin.display());
+        eprintln!("agent: Claude Code ({}), teialo at {}", config.model.as_deref().unwrap_or("default model"), config.teialo_bin.display());
         // The judge and the person can run on a smaller model (TEIALO_JUDGE_MODEL, TEIALO_HUMAN_MODEL).
         let role = |var: &str| ClaudeCodeConfig { model: std::env::var(var).ok().filter(|m| !m.is_empty()).or(config.model.clone()), ..config.clone() };
         let (judge, person) = (role("TEIALO_JUDGE_MODEL"), role("TEIALO_HUMAN_MODEL"));
@@ -292,7 +292,7 @@ async fn main() -> Result<()> {
     if let Some(budget) = &budget {
         eprintln!("model requests used: {}", budget.used());
     }
-    let mut total = onto_testkit::agent::TokenUsage::default();
+    let mut total = teialo_testkit::agent::TokenUsage::default();
     for r in &results {
         total += r.tokens.agent;
         total += r.tokens.person;

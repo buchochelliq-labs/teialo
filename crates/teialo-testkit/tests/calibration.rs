@@ -1,8 +1,8 @@
 //! The judge against the hand-labelled calibration set (#57), from its
 //! recorded verdicts: no model is called.
 
-use onto_testkit::calibration::{MIN_COMPARED, MIN_KAPPA, Set, agreement};
-use onto_testkit::fixture::repo_root;
+use teialo_testkit::calibration::{MIN_COMPARED, MIN_KAPPA, Set, agreement};
+use teialo_testkit::fixture::repo_root;
 
 #[test]
 fn the_judge_agrees_with_the_hand_labels() {

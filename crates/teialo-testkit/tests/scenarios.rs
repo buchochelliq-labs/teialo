@@ -1,5 +1,5 @@
-use onto_testkit::fixture::repo_root;
-use onto_testkit::scenario::Scenario;
+use teialo_testkit::fixture::repo_root;
+use teialo_testkit::scenario::Scenario;
 
 #[tokio::test]
 async fn all_scenarios_pass() {

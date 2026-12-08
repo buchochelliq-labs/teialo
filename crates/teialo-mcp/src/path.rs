@@ -15,11 +15,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use onto_core::{ConflictStatus, EntityView, Object, Value, vocab};
-use onto_store::{Edge, Store};
-use onto_workspace::{Workspace, compact, issues};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
+use teialo_store::{Edge, Store};
+use teialo_workspace::{Workspace, compact, issues};
 
 pub const DEFAULT_HOPS: u8 = 4;
 pub const MAX_HOPS: u8 = 6;
@@ -104,7 +104,7 @@ pub fn find(
     resolve: &dyn Fn(&str) -> Result<EntityView, String>,
     notice: &str,
 ) -> Result<PathResponse, String> {
-    let err = |e: onto_store::StoreError| e.to_string();
+    let err = |e: teialo_store::StoreError| e.to_string();
     let max_hops = req.max_hops.unwrap_or(DEFAULT_HOPS).clamp(1, MAX_HOPS) as usize;
     let mut not_found = Vec::new();
     for id in [&req.from, &req.to] {
@@ -225,7 +225,7 @@ pub fn find(
     }
 
     let ods: BTreeSet<String> =
-        workspace.config.sources.iter().filter(|s| matches!(s.kind, onto_workspace::SourceKind::Ods { .. })).map(|s| s.id.clone()).collect();
+        workspace.config.sources.iter().filter(|s| matches!(s.kind, teialo_workspace::SourceKind::Ods { .. })).map(|s| s.id.clone()).collect();
     let mut uses_ods = false;
     let mut disputed_any = false;
     let paths: Vec<Path> = paths

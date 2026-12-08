@@ -1,10 +1,10 @@
 //! ontology_overview: what kinds of things the graph holds and how they
 //! connect, for an agent that has no word to search for yet.
 
-use onto_testkit::fixture::ods_available;
-use onto_testkit::{Fixture, Session};
-use onto_workspace::{SyncOptions, SyncOutcome};
 use serde_json::{Value, json};
+use teialo_testkit::fixture::ods_available;
+use teialo_testkit::{Fixture, Session};
+use teialo_workspace::{SyncOptions, SyncOutcome};
 
 fn lines(value: &Value) -> Vec<String> {
     value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()

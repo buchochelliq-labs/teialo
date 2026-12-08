@@ -29,9 +29,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use onto_core::digest::hex_sha256;
-use onto_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
 use serde::{Deserialize, Serialize};
+use teialo_core::digest::hex_sha256;
+use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
 
 pub const MANIFEST: &str = "pack.toml";
 

@@ -2,9 +2,9 @@
 //! team layer. Its manifest is built by `fixtures/tuva/build.sh` (in CI);
 //! without it these tests skip.
 
-use onto_testkit::fixture::{fixture_not_built, ods_available, repo_root};
-use onto_testkit::{Fixture, Session};
 use serde_json::{Value, json};
+use teialo_testkit::fixture::{fixture_not_built, ods_available, repo_root};
+use teialo_testkit::{Fixture, Session};
 
 fn ready() -> bool {
     ods_available() && fixture_not_built("tuva").is_none()
@@ -104,7 +104,7 @@ async fn the_open_member_month_issue_is_listed_on_its_model_and_in_the_digest() 
 
     let workspace = fixture.workspace().unwrap();
     let store = workspace.open_store().unwrap();
-    let digest = onto_workspace::digest::render(&workspace, &store, &onto_workspace::digest::DigestOptions::default()).unwrap();
+    let digest = teialo_workspace::digest::render(&workspace, &store, &teialo_workspace::digest::DigestOptions::default()).unwrap();
     assert!(digest.contains("Known issues") && digest.contains("RB-204"), "{digest}");
 }
 

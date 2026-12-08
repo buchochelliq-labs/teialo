@@ -1,10 +1,10 @@
 //! The context digest: the team's agreed facts, compact and budgeted.
 
-use onto_core::Object;
-use onto_testkit::Fixture;
-use onto_testkit::fixture::ods_available;
-use onto_workspace::digest::{DigestOptions, render};
-use onto_workspace::proposals::{ProposalRequest, prepare};
+use teialo_core::Object;
+use teialo_testkit::Fixture;
+use teialo_testkit::fixture::ods_available;
+use teialo_workspace::digest::{DigestOptions, render};
+use teialo_workspace::proposals::{ProposalRequest, prepare};
 
 fn digest(fixture: &str, max_chars: usize) -> String {
     let fixture = Fixture::new(fixture).unwrap();
@@ -75,7 +75,7 @@ fn pending_proposals_are_listed_even_for_definitions() {
 /// declared predicates that fit; a declared one is not.
 #[test]
 fn proposals_point_to_the_declared_vocabulary() {
-    use onto_workspace::proposals::check_vocabulary;
+    use teialo_workspace::proposals::check_vocabulary;
     let fixture = Fixture::new("shop").unwrap();
     let workspace = fixture.workspace().unwrap();
     let store = workspace.open_store().unwrap();
@@ -122,7 +122,7 @@ fn the_index_is_small_and_points_to_the_tools() {
     }
     let text = index("saas", None);
     println!("{text}");
-    assert!(text.len() <= onto_workspace::digest::INDEX_MAX_CHARS + 200, "{} characters", text.len());
+    assert!(text.len() <= teialo_workspace::digest::INDEX_MAX_CHARS + 200, "{} characters", text.len());
     assert!(text.contains("`ontology_entity(<id>)`"), "{text}");
     assert!(text.contains("## Open known issues") && text.contains("issue:DATA-412"), "{text}");
     assert!(text.contains("## Unresolved conflicts") && text.contains("`concept:arr` definition"), "{text}");

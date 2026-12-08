@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use onto_core::{Layer, Page, Source, SourceError, SourceInfo};
+use teialo_core::{Layer, Page, Source, SourceError, SourceInfo};
 
 use crate::pack::PackSource;
 

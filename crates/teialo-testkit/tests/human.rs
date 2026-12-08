@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
-use onto_testkit::agent::{ModelConfig, Reply, last_proposal};
-use onto_testkit::eval::{Agent, Cast, Condition, Task, run_task};
-use onto_testkit::fake_model::{say, serve, tool_call};
-use onto_testkit::fixture::repo_root;
-use onto_testkit::human::{DEFAULT_WINDOW, Person, PersonHistory, Persona, SimulatedHuman, parse_reply, person_prompt, person_view, person_view_with};
-use onto_testkit::{Event, Transcript};
 use serde_json::json;
+use teialo_testkit::agent::{ModelConfig, Reply, last_proposal};
+use teialo_testkit::eval::{Agent, Cast, Condition, Task, run_task};
+use teialo_testkit::fake_model::{say, serve, tool_call};
+use teialo_testkit::fixture::repo_root;
+use teialo_testkit::human::{DEFAULT_WINDOW, Person, PersonHistory, Persona, SimulatedHuman, parse_reply, person_prompt, person_view, person_view_with};
+use teialo_testkit::{Event, Transcript};
 
 fn config(base_url: String) -> ModelConfig {
     ModelConfig {

@@ -5,9 +5,9 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use onto_testkit::agent::{Reply, ScriptedHuman};
-use onto_testkit::claude_code::{ClaudeCodeConfig, Server, ask, run_episode};
-use onto_testkit::{Fixture, Transcript};
+use teialo_testkit::agent::{Reply, ScriptedHuman};
+use teialo_testkit::claude_code::{ClaudeCodeConfig, Server, ask, run_episode};
+use teialo_testkit::{Fixture, Transcript};
 
 const FAKE: &str = r#"#!/bin/sh
 # Record the arguments, one per line, then answer like `claude -p --output-format stream-json`.
@@ -43,7 +43,7 @@ async fn claude_code_is_driven_through_its_cli() {
         bin: bin.to_string_lossy().into_owned(),
         model: Some("sonnet".into()),
         max_turns: 7,
-        onto_bin: "/path/to/teialo".into(),
+        teialo_bin: "/path/to/teialo".into(),
         timeout: std::time::Duration::from_secs(20),
     };
     let servers = [Server::teialo(&config, &fixture)];

@@ -1,8 +1,8 @@
 //! ontology_context: one call for several entities and their relationships,
 //! within a character budget that covers everything it returns.
 
-use onto_testkit::{Fixture, Session};
 use serde_json::json;
+use teialo_testkit::{Fixture, Session};
 
 #[tokio::test]
 async fn relationships_that_differ_only_in_qualifiers_are_both_kept() {

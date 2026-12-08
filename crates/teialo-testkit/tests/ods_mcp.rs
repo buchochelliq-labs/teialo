@@ -1,8 +1,8 @@
 //! An agent session with both servers: OpenDataSuite for structure, the ontology for meaning.
 
-use onto_testkit::fixture::{ods_available, ods_binary};
-use onto_testkit::{Fixture, Session};
 use serde_json::json;
+use teialo_testkit::fixture::{ods_available, ods_binary};
+use teialo_testkit::{Fixture, Session};
 
 #[tokio::test]
 async fn one_session_routes_to_both_servers() {
@@ -103,7 +103,7 @@ async fn hard_cases_in_the_fixture_are_set_up_as_the_tasks_assume() {
     session.close().await.unwrap();
 
     // churn-not-recorded: nothing anywhere mentions churn.
-    let root = onto_testkit::fixture::repo_root();
+    let root = teialo_testkit::fixture::repo_root();
     for path in
         ["fixtures/jaffle/target/manifest.json", "fixtures/jaffle/.ontology/assets.yaml", "fixtures/jaffle/.ontology/concepts.yaml", "packs/core/concepts.yaml"]
     {

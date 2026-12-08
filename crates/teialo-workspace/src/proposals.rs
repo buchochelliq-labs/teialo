@@ -7,11 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use onto_core::digest::canonical_digest;
-use onto_core::{Authority, Claim, Layer, Object, Property, Provenance, Record, Validity, vocab};
-use onto_store::{ProposalStatus, Store, StoredProposal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::digest::canonical_digest;
+use teialo_core::{Authority, Claim, Layer, Object, Property, Provenance, Record, Validity, vocab};
+use teialo_store::{ProposalStatus, Store, StoredProposal};
 
 use crate::pack::{ClaimDef, PackFile};
 use crate::workspace::{Result, SyncOptions, Workspace, WorkspaceError, now_rfc3339};

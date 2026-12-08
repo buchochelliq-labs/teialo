@@ -28,10 +28,10 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use ods_erd::{Basis, Erd};
-use onto_core::digest::hex_sha256;
-use onto_core::{Authority, Claim, Layer, Page, Provenance, Record, Source, SourceError, SourceInfo, vocab};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use teialo_core::digest::hex_sha256;
+use teialo_core::{Authority, Claim, Layer, Page, Provenance, Record, Source, SourceError, SourceInfo, vocab};
 
 /// Envelope major version this source understands (ODS ADR-0003).
 pub const ENVELOPE_MAJOR: u32 = 1;
@@ -265,7 +265,7 @@ mod tests {
         assert!(find(&records, orders, predicates::HAS_COLUMN).iter().any(|r| r.claim.object.entity() == Some("model.jaffle_ods.orders#customer_id")));
 
         let rank_pk = &find(&records, "model.jaffle_ods.customer_order_rank", predicates::PRIMARY_KEY)[0];
-        assert_eq!(rank_pk.claim.object, onto_core::Object::Literal(json!(["customer_id", "order_seq"])));
+        assert_eq!(rank_pk.claim.object, teialo_core::Object::Literal(json!(["customer_id", "order_seq"])));
         assert_eq!(rank_pk.provenance.authority, Authority::Declared);
         assert!(rank_pk.provenance.rationale.as_deref().unwrap().contains("constraint primary_key"));
 

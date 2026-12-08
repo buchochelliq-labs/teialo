@@ -1,8 +1,8 @@
 //! `teialo wiki build` (#49): the ontology as a browsable wiki.
 
-use onto_testkit::Fixture;
-use onto_testkit::fixture::ods_available;
-use onto_workspace::wikibuild::{build, write};
+use teialo_testkit::Fixture;
+use teialo_testkit::fixture::ods_available;
+use teialo_workspace::wikibuild::{build, write};
 
 fn pages(name: &str) -> std::collections::BTreeMap<String, String> {
     let fixture = Fixture::new(name).unwrap();

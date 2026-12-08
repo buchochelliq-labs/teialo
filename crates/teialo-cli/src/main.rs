@@ -5,8 +5,8 @@ mod agents;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use onto_workspace::proposals;
-use onto_workspace::{SyncOptions, SyncOutcome, Workspace, now_rfc3339};
+use teialo_workspace::proposals;
+use teialo_workspace::{SyncOptions, SyncOutcome, Workspace, now_rfc3339};
 
 #[derive(Parser)]
 #[command(name = "teialo", version, about = "Layered, provenance-preserving ontology for agents")]
@@ -174,7 +174,7 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
                 agents::DIGEST_PATH.to_string()
             }
         };
-        onto_workspace::local::ignore_state_dir(root)?;
+        teialo_workspace::local::ignore_state_dir(root)?;
         return connect_agents(root, &agents, &digest);
     }
     let mut text = String::from("[resolution]\nmode = \"priority\"\n");
@@ -190,7 +190,7 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
     text.push_str(&context_section());
     std::fs::create_dir_all(root.join(".ontology"))?;
     std::fs::write(&config, text)?;
-    let ignored = onto_workspace::local::ignore_state_dir(root)?;
+    let ignored = teialo_workspace::local::ignore_state_dir(root)?;
     println!(
         "Created {} and .ontology/.{} Commit them, then run `teialo sync`.",
         config.display(),
@@ -231,10 +231,10 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     }
     let workspace = Workspace::load(&cli.root).context("loading workspace")?;
     if let Command::Mcp = cli.command {
-        onto_mcp::serve_stdio(workspace).await?;
+        teialo_mcp::serve_stdio(workspace).await?;
         return Ok(ExitCode::SUCCESS);
     }
-    if onto_workspace::local::state_dir_ignored(&workspace.root) == Some(false) {
+    if teialo_workspace::local::state_dir_ignored(&workspace.root) == Some(false) {
         eprintln!(
             "warning: .teialo/ is not git-ignored. It holds facts synced with your own access; add `.teialo/` to .gitignore so they are never committed."
         );
@@ -258,8 +258,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             // Sources that failed keep their previous generation, so the
             // digest still reflects the best facts available.
             if let Some(path) = &workspace.config.context.path {
-                let max_chars = workspace.config.context.max_chars.unwrap_or_else(|| onto_workspace::digest::DigestOptions::default().max_chars);
-                let digest = onto_workspace::digest::render(&workspace, &store, &onto_workspace::digest::DigestOptions { max_chars, ..Default::default() })?;
+                let max_chars = workspace.config.context.max_chars.unwrap_or_else(|| teialo_workspace::digest::DigestOptions::default().max_chars);
+                let digest =
+                    teialo_workspace::digest::render(&workspace, &store, &teialo_workspace::digest::DigestOptions { max_chars, ..Default::default() })?;
                 let target = workspace.root.join(path);
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir)?;
@@ -302,7 +303,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             print_json(&view)?;
         }
         Command::Context { max_chars, fixed_issues, style, expand_for, out } => {
-            use onto_workspace::digest::{DigestOptions, DigestStyle, FULL_MAX_CHARS, INDEX_MAX_CHARS};
+            use teialo_workspace::digest::{DigestOptions, DigestStyle, FULL_MAX_CHARS, INDEX_MAX_CHARS};
             if expand_for.is_some() && style != ContextStyle::Index {
                 bail!("--expand-for works with --style index");
             }
@@ -311,7 +312,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 ContextStyle::Index => (DigestStyle::Index, INDEX_MAX_CHARS),
             };
             let options = DigestOptions { max_chars: max_chars.unwrap_or(default_max), fixed_issues, style, expand_for };
-            let digest = onto_workspace::digest::render(&workspace, &store, &options)?;
+            let digest = teialo_workspace::digest::render(&workspace, &store, &options)?;
             match out {
                 Some(path) => {
                     std::fs::write(&path, &digest)?;
@@ -350,8 +351,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
         },
         Command::Wiki { action: WikiAction::Build { dir, check } } => {
-            let files = onto_workspace::wikibuild::build(&workspace, &store)?;
-            let changes = onto_workspace::wikibuild::write(&dir, &files, check)?;
+            let files = teialo_workspace::wikibuild::build(&workspace, &store)?;
+            let changes = teialo_workspace::wikibuild::write(&dir, &files, check)?;
             let verb = if check { "would write" } else { "wrote" };
             for path in &changes.written {
                 println!("{verb:<12} {path}");
