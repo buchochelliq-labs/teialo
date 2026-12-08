@@ -87,7 +87,7 @@ impl Server {
     }
 }
 
-/// `mcp__onto__ontology_entity` → `ontology_entity`.
+/// `mcp__teialo__ontology_entity` → `ontology_entity`.
 pub fn tool_name(qualified: &str) -> &str {
     qualified.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(_, tool)| tool).unwrap_or(qualified)
 }
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn tool_names_lose_the_server_prefix() {
-        assert_eq!(tool_name("mcp__onto__ontology_entity"), "ontology_entity");
+        assert_eq!(tool_name("mcp__teialo__ontology_entity"), "ontology_entity");
         assert_eq!(tool_name("mcp__ods__ods_lineage"), "ods_lineage");
         assert_eq!(tool_name("Read"), "Read");
     }
@@ -362,7 +362,7 @@ mod tests {
     fn stream_json_becomes_a_transcript() {
         let lines = [
             r#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-x","mcp_servers":[{"name":"teialo","status":"connected"}]}"#,
-            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},{"type":"tool_use","id":"t1","name":"mcp__onto__ontology_entity","input":{"id":"concept:customer"}}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},{"type":"tool_use","id":"t1","name":"mcp__teialo__ontology_entity","input":{"id":"concept:customer"}}]}}"#,
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"{\"found\":true}"}],"is_error":false}]}}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"A customer is an account holder."}]}}"#,
             r#"{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"A customer is an account holder."}"#,

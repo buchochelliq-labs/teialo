@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn teialo(root: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_onto")).arg("--root").arg(root).args(args).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_teialo")).arg("--root").arg(root).args(args).output().unwrap();
     assert!(out.status.success(), "teialo {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
@@ -94,7 +94,7 @@ fn agents_are_pointed_at_the_configured_digest() {
 fn init_on_an_existing_workspace_needs_agents() {
     let dir = tempfile::tempdir().unwrap();
     teialo(dir.path(), &["init"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_onto")).arg("--root").arg(dir.path()).arg("init").output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_teialo")).arg("--root").arg(dir.path()).arg("init").output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("pass --agents"));
 }

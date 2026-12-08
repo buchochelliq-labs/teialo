@@ -20,7 +20,7 @@ case " $* " in
     ;;
   *)
     echo '{"type":"system","subtype":"init","session_id":"sess-1","model":"fake","mcp_servers":[{"name":"teialo","status":"connected"}]}'
-    echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__onto__ontology_entity","input":{"id":"concept:customer"}}]}}'
+    echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__teialo__ontology_entity","input":{"id":"concept:customer"}}]}}'
     echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"{\"found\":true}","is_error":false}]}}'
     echo '{"type":"assistant","message":{"content":[{"type":"text","text":"The repository says an account holder."}]}}'
     echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"yes","usage":{"input_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":300,"output_tokens":50}}'
@@ -72,7 +72,7 @@ async fn claude_code_is_driven_through_its_cli() {
         assert!(first.contains(&flag), "missing {flag}");
     }
     assert_eq!(value_after(first, "--tools").as_deref(), Some(""), "built-in tools are disabled");
-    assert_eq!(value_after(first, "--allowedTools").as_deref(), Some("mcp__onto"));
+    assert_eq!(value_after(first, "--allowedTools").as_deref(), Some("mcp__teialo"));
     assert_eq!(value_after(first, "--max-turns").as_deref(), Some("7"));
     assert_eq!(value_after(first, "--model").as_deref(), Some("sonnet"));
     assert_eq!(value_after(first, "--append-system-prompt").as_deref(), Some("system prompt"), "the agent keeps Claude Code's own prompt");
