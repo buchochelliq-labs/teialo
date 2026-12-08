@@ -1,5 +1,5 @@
-# Releases `onto`, with the buchochelliq-labs standard (rab, the Release Asset Bundle): the
-# library crates and onto-cli on crates.io, and prebuilt `onto` binaries for
+# Releases `teialo`, with the buchochelliq-labs standard (rab, the Release Asset Bundle): the
+# library crates and teialo on crates.io, and prebuilt `teialo` binaries for
 # Linux, macOS and Windows on GitHub Releases. What is published is declared in
 # rab.yml; .github/rab/ is the installed kit (not edited).
 #

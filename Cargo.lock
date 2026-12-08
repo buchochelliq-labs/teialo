@@ -1267,108 +1267,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
-name = "onto-cli"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "clap",
- "onto-core",
- "onto-mcp",
- "onto-store",
- "onto-workspace",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "onto-core"
-version = "0.1.1"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
-name = "onto-mcp"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "onto-core",
- "onto-store",
- "onto-workspace",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "onto-ods"
-version = "0.1.1"
-dependencies = [
- "ods-erd",
- "onto-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "onto-store"
-version = "0.1.1"
-dependencies = [
- "onto-core",
- "rusqlite",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "onto-testkit"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "clap",
- "jsonschema",
- "onto-core",
- "onto-mcp",
- "onto-store",
- "onto-workspace",
- "reqwest",
- "rmcp",
- "serde",
- "serde_json",
- "serde_norway",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "onto-workspace"
-version = "0.1.1"
-dependencies = [
- "onto-core",
- "onto-ods",
- "onto-store",
- "schemars",
- "serde",
- "serde_json",
- "serde_norway",
- "tempfile",
- "thiserror",
- "time",
- "toml",
-]
-
-[[package]]
 name = "openssl-probe"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2182,6 +2080,108 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "teialo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "teialo-core",
+ "teialo-mcp",
+ "teialo-store",
+ "teialo-workspace",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "teialo-core"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "teialo-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "teialo-core",
+ "teialo-store",
+ "teialo-workspace",
+ "tokio",
+]
+
+[[package]]
+name = "teialo-ods"
+version = "0.1.0"
+dependencies = [
+ "ods-erd",
+ "serde",
+ "serde_json",
+ "teialo-core",
+]
+
+[[package]]
+name = "teialo-store"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "teialo-core",
+ "thiserror",
+]
+
+[[package]]
+name = "teialo-testkit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jsonschema",
+ "reqwest",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "teialo-core",
+ "teialo-mcp",
+ "teialo-store",
+ "teialo-workspace",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "teialo-workspace"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "teialo-core",
+ "teialo-ods",
+ "teialo-store",
+ "tempfile",
+ "thiserror",
+ "time",
+ "toml",
 ]
 
 [[package]]

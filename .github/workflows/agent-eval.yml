@@ -68,9 +68,9 @@ jobs:
 
       - name: Run episode
         env:
-          ONTO_LLM_BASE_URL: http://127.0.0.1:8080/v1
-          ONTO_LLM_MODEL: ${{ env.MODEL_FILE }}
-        run: cargo test -p onto-testkit --features llm --test llm_episode -- --nocapture
+          TEIALO_LLM_BASE_URL: http://127.0.0.1:8080/v1
+          TEIALO_LLM_MODEL: ${{ env.MODEL_FILE }}
+        run: cargo test -p teialo-testkit --features llm --test llm_episode -- --nocapture
 
       - name: Upload transcript and server log
         if: always()

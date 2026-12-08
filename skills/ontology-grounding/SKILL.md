@@ -1,12 +1,12 @@
 ---
 name: ontology-grounding
-description: Ground data-model design in the team's ontology (central pack, repository facts, local overlay) through the `onto` MCP server, alongside OpenDataSuite's `ods` server for project structure, preserving provenance, conflicts and the propose-then-review boundary.
+description: Ground data-model design in the team's ontology (central pack, repository facts, local overlay) through the `teialo` MCP server, alongside OpenDataSuite's `ods` server for project structure, preserving provenance, conflicts and the propose-then-review boundary.
 ---
 
 # Ground a design in the ontology
 
 Use when designing or revising a data model (entities, grain, keys,
-relationships) in a repository with an `onto.toml`. The ontology holds what the
+relationships) in a repository with an `teialo.toml`. The ontology holds what the
 team agreed (definitions, grain, measures, standards, decisions); OpenDataSuite
 (ODS) holds what the dbt project shows (lineage, keys, tests). A grain ODS
 reports as unknown may be agreed here. Check before you answer.
@@ -80,5 +80,5 @@ declared predicate (e.g. `grain`, `rule`, `known_issue`, `onto:definition`):
 if the proposal comes back with a warning, prepare it again with a suggested
 predicate, or say in the rationale why a new one is needed. Record a rule
 about a model on the model, not on one of its columns. Show the
-digest: it stays pending until a person runs `onto proposals accept <digest>`.
+digest: it stays pending until a person runs `teialo proposals accept <digest>`.
 Never say it was saved. Pending proposals appear as `PENDING`; they are not facts.

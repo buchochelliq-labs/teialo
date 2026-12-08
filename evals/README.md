@@ -6,17 +6,17 @@ under conditions that differ in the tools it sees and the context it is given:
 | Condition | Tools |
 |---|---|
 | `ods_only` | OpenDataSuite (`ods mcp`): the baseline for a dbt project |
-| `ontology_only` | The ontology (`onto mcp`) |
+| `ontology_only` | The ontology (`teialo mcp`) |
 | `both` | Both, as intended |
 
 Add `+digest` to any of them (`both+digest`, `ods_only+digest`) to put the
-context digest from `onto context` in the system prompt: the team's agreed
+context digest from `teialo context` in the system prompt: the team's agreed
 facts, always in front of the agent, without it having to think to ask.
 Comparing `both` with `both+digest` and `ods_only+digest` shows what tools add
 over a digest and the other way round.
 
 Two smaller digests can replace `+digest` (#58):
-- `+index` (`onto context --style index`): one line per key entity, the rules,
+- `+index` (`teialo context --style index`): one line per key entity, the rules,
   open known issues and unresolved conflicts, and pointers to the tools, in
   about 2 KB;
 - `+index+expand`: the index, plus, in full, the entities the person's
@@ -27,7 +27,7 @@ report's **Context and cost** table gives each condition's digest size and its
 score per 1,000 input tokens.
 
 A run compares the recommended conditions unless told otherwise
-(`Condition::RECOMMENDED` in `eval.rs`; `onto-eval`'s and the workflow's
+(`Condition::RECOMMENDED` in `eval.rs`; `teialo-eval`'s and the workflow's
 default): `ods_only`, `ontology_only`, `both` and `ods_only+digest`. The last
 tests the digest without the ontology's tools: the agent sees only ODS's tools,
 with the team's agreed facts in its system prompt. In a token-budget rerun a
@@ -140,9 +140,9 @@ comparing overall pass rates misleads:
 - **Held-out tasks.** Tasks marked `split: test` are reported on their own.
   Write new tasks as `split: test`, and don't look at their transcripts while
   tuning the skill or the digest.
-- **Comparing runs.** `onto-eval --compare first/results.json
+- **Comparing runs.** `teialo-eval --compare first/results.json
   second/results.json` compares two runs of the same tasks per condition, for
-  example with a wiki and with `--overlay none`. `onto-eval --report
+  example with a wiki and with `--overlay none`. `teialo-eval --report
   results.json` re-renders an old run's report with the current statistics.
 
 Errored runs and unanswered judgements are not scores and are left out. The
@@ -203,7 +203,7 @@ all on another overlay.
 
 `--overlay tuva-docs-wiki` adds the Tuva Project's own documentation as a
 `wiki` source on the Tuva fixture: about 240 Docusaurus pages (knowledge base,
-data marts, terminology, an archive), written for people, not for onto, with
+data marts, terminology, an archive), written for people, not for teialo, with
 almost no `[[links]]`. It is fetched at a pinned commit by
 `evals/overlays/tuva-docs-wiki/fetch.sh` (Apache-2.0; the workflow runs it).
 Running the `tuva` tasks with it and without it shows whether a real wiki helps,
@@ -226,7 +226,7 @@ The fixtures are small. To evaluate on your own dbt project:
 1. Copy the project's `target/manifest.json` and `target/catalog.json` into
    `fixtures/<name>/target/` (run `dbt docs generate` first). Check them for
    anything you would not commit.
-2. Add `fixtures/<name>/onto.toml` like `fixtures/jaffle/onto.toml`, with your
+2. Add `fixtures/<name>/teialo.toml` like `fixtures/jaffle/teialo.toml`, with your
    team's pack under `.ontology/`.
 3. Write tasks from real questions people asked, each with a persona saying
    what the person knows, a deterministic check where possible and a judged
@@ -243,8 +243,8 @@ By default the person follows the task's `replies`. With `--human simulated`
 calls), shares what it knows when asked, ends the conversation when it has
 what it needs (`DONE`), and accepts a proposal when its persona allows and it
 agrees (`ACCEPT`). One model plays the agent, another the person. The person's
-model is `ONTO_HUMAN_BASE_URL` / `ONTO_HUMAN_MODEL` / `ONTO_HUMAN_API_KEY`
-(`ONTO_HUMAN_MODEL` for Claude Code), defaulting to the agent's. A simulated
+model is `TEIALO_HUMAN_BASE_URL` / `TEIALO_HUMAN_MODEL` / `TEIALO_HUMAN_API_KEY`
+(`TEIALO_HUMAN_MODEL` for Claude Code), defaulting to the agent's. A simulated
 person costs one request per reply.
 
 The person does not reread the whole conversation on each reply. It gets its
@@ -265,12 +265,12 @@ workflow from the Actions tab and pick a provider preset:
 
 | Preset | Cost | Setup | Notes |
 |---|---|---|---|
-| `claude-code` (default) | Your Claude subscription | Run `claude setup-token` locally and add the token as secret `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code itself is the agent, connected to `onto mcp` (and `ods mcp`) as a real MCP host; judged criteria use Claude Code too. `model` takes e.g. `sonnet` or `opus`. Counts against your plan's usage limits; for your own repository only, not shared tokens |
+| `claude-code` (default) | Your Claude subscription | Run `claude setup-token` locally and add the token as secret `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code itself is the agent, connected to `teialo mcp` (and `ods mcp`) as a real MCP host; judged criteria use Claude Code too. `model` takes e.g. `sonnet` or `opus`. Counts against your plan's usage limits; for your own repository only, not shared tokens |
 | `gemini` | Free tier | Repository secret `GEMINI_API_KEY` from Google AI Studio, no card | Most free headroom; free-tier inputs may be used by Google for training (the fixtures are synthetic). Model `gemini-flash-latest` |
 | `groq` | Free tier | Secret `GROQ_API_KEY` | Low tokens per minute and per day; may not finish a full pass |
 | `openrouter` | Free models | Secret `OPENROUTER_API_KEY` | About 50 requests a day on `:free` models |
 | `local` | Free, no account | None | llama.cpp on the runner. `model` is a Hugging Face `repo/file.gguf` (default Qwen2.5 7B). Slow on CPU, and a weaker agent and judge |
-| `custom` | Your provider | Input `base_url`, secret `ONTO_LLM_API_KEY` | Any OpenAI-compatible endpoint |
+| `custom` | Your provider | Input `base_url`, secret `TEIALO_LLM_API_KEY` | Any OpenAI-compatible endpoint |
 
 Keys are secrets of the repository's `ai` environment (**Settings →
 Environments → ai**); repository secrets with the same names also work. If the
@@ -281,7 +281,7 @@ retired on 30 July 2026), so check the provider's current limits. One pass
 (`runs: 1`) is roughly 10 task/condition pairs at about 5–10 requests each,
 plus one judge request per judged criterion. The harness waits and retries
 when it is rate-limited (HTTP 429), but it is better not to hit the limit:
-requests are paced to the `rpm` input (`ONTO_LLM_RPM` locally), which defaults to
+requests are paced to the `rpm` input (`TEIALO_LLM_RPM` locally), which defaults to
 5 for `gemini`, 30 for `groq` and 20 for `openrouter`. At 5 a minute a full pass
 takes roughly 15–20 minutes. Keep `runs` at 1 on free tiers.
 
@@ -307,8 +307,8 @@ Locally:
 
 ```sh
 pip install opendatasuite==0.0.2
-ONTO_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai ONTO_LLM_MODEL=gemini-flash-latest \
-ONTO_LLM_API_KEY=<key> cargo run -p onto-testkit --features llm --bin onto-eval -- --runs 1
+TEIALO_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai TEIALO_LLM_MODEL=gemini-flash-latest \
+TEIALO_LLM_API_KEY=<key> cargo run -p teialo-testkit --features llm --bin teialo-eval -- --runs 1
 ```
 
 While it runs, the job output shows the conversation live: each message the
@@ -320,7 +320,7 @@ more than 15 minutes, is recorded as an error instead of stalling the run.
 
 Free tiers are sometimes overloaded and answer `503 Service Unavailable`, or
 not at all. In the workflow, hosted requests time out after 2 minutes
-(`ONTO_LLM_TIMEOUT_SECS`) and, like 503s, are retried with backoff; each retry
+(`TEIALO_LLM_TIMEOUT_SECS`) and, like 503s, are retried with backoff; each retry
 appears in the log with the provider's message. If a model stays overloaded,
 try another model, e.g. `gemini-flash-lite-latest`.
 
@@ -337,7 +337,7 @@ a regression test.
 
 Judged criteria are only as good as the judge. `evals/judge-calibration/`
 holds conversations from past runs with a person's label on each judged
-criterion; `onto-eval --calibrate` reports Cohen's κ between those labels and
+criterion; `teialo-eval --calibrate` reports Cohen's κ between those labels and
 the judge's recorded verdicts, and a test fails when it drops below 0.70. See
 [its README](judge-calibration/README.md).
 
@@ -345,14 +345,14 @@ the judge's recorded verdicts, and a test fails when it drops below 0.70. See
 
 The report has a token table per condition: the agent's requests, new and
 cached input and output, and the person's and judge's totals, as the models
-reported them. `onto-eval` prints the run's total at the end. To keep runs
+reported them. `teialo-eval` prints the run's total at the end. To keep runs
 cheap:
 
 - **Replay instead of rerunning.** Conversations recorded in
   `evals/recorded/` replay in CI on every change, at no token cost. A failure
   means the ontology now answers those calls differently. If the change is
   intended (a fixture fact or an output format changed), update the recorded
-  answers with `ONTO_UPDATE_RECORDINGS=1 cargo test -p onto-testkit --test
+  answers with `TEIALO_UPDATE_RECORDINGS=1 cargo test -p teialo-testkit --test
   replay` and review the diff; re-record live when the agent's behaviour
   itself should change.
 - **Run live only when tasks, tools or skills change**, with `runs: 1` and the
@@ -361,8 +361,8 @@ cheap:
 - **Helpers are cheap.** The judge answers all of a conversation's questions
   in one request. For Claude Code the judge and the simulated person replace
   Claude Code's own system prompt instead of loading it. The workflow runs the
-  person on Haiku (`ONTO_HUMAN_MODEL`) and the judge on Sonnet
-  (`ONTO_JUDGE_MODEL`): the judge decides the scores, and on Haiku it once gave
+  person on Haiku (`TEIALO_HUMAN_MODEL`) and the judge on Sonnet
+  (`TEIALO_JUDGE_MODEL`): the judge decides the scores, and on Haiku it once gave
   a verdict its own reason contradicted. The judge writes its reason before its
   verdict, ending it with `Verdict: pass.` or `Verdict: fail.`; when that
   disagrees with the boolean, the criterion is reported as an error, not a

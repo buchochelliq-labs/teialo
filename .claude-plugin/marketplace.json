@@ -1,12 +1,12 @@
 {
-  "name": "open-data-suite-ontology",
-  "description": "The onto plugin: ground data-model design in your team's ontology, alongside OpenDataSuite.",
+  "name": "teialo",
+  "description": "The teialo plugin: ground data-model design in your team's ontology, alongside OpenDataSuite.",
   "owner": {
     "name": "buchochelliq-labs"
   },
   "plugins": [
     {
-      "name": "onto",
+      "name": "teialo",
       "source": "./",
       "description": "Ground data-model design in your team's ontology, alongside OpenDataSuite."
     }

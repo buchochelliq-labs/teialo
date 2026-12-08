@@ -17,8 +17,8 @@ ODS (`ods erd generate --json`) and uses ODS node ids as asset ids.
   composition root would become an MCP client, and offline reads need a server.
 - **A `semantic_context` SDK contract with an `ods-provider-ontology` provider (proposed).**
   Matches ADR-0001/ADR-0006: modules depend on the contract, the CLI wires the
-  provider. The provider reads the ontology's local store (`onto-store`) and
-  resolution (`onto-core`); no network.
+  provider. The provider reads the ontology's local store (`teialo-store`) and
+  resolution (`teialo-core`); no network.
 - **Copy concepts into ODS's own store.** Duplicates the ontology and its review flow.
 
 ## Decision (proposed)
@@ -26,7 +26,7 @@ ODS (`ods erd generate --json`) and uses ODS node ids as asset ids.
   `context(node_id) -> Option<NodeMeaning>` and `search(text) -> Vec<NodeMeaning>`,
   where `NodeMeaning` carries concepts represented, agreed grain, owner, applicable
   standards, and per value its source, authority and any unresolved conflict.
-- `ods-provider-ontology` implements it over `onto.toml` / `.onto/store.db`; a
+- `ods-provider-ontology` implements it over `teialo.toml` / `.teialo/store.db`; a
   fake in `ods-provider-fake` and conformance tests per ADR-0006.
 - Capability `semantic_context`. Modules degrade conservatively without it.
 - Consumers, in order: `ods_describe_entity` and `ods_find_data`, the catalog
@@ -37,8 +37,8 @@ ODS (`ods erd generate --json`) and uses ODS node ids as asset ids.
 ## Consequences
 - Positive: ODS answers "what does this mean" without owning it; one review flow
   for agreed facts; ids already shared.
-- Negative: a cross-repository dependency (`onto-core`, `onto-store`) pinned by
+- Negative: a cross-repository dependency (`teialo-core`, `teialo-store`) pinned by
   release; both projects are 0.0.x.
-- Dependency direction stays acyclic per crate: the ontology's `onto-ods` depends
-  on `ods-erd`; `ods-provider-ontology` depends on `onto-core`/`onto-store`; neither
+- Dependency direction stays acyclic per crate: the ontology's `teialo-ods` depends
+  on `ods-erd`; `ods-provider-ontology` depends on `teialo-core`/`teialo-store`; neither
   core depends on the other.

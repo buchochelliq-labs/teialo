@@ -23,7 +23,7 @@ steps:
       - { path: /status, equals: pending }
       - { path: /target_file, equals: .ontology/accepted.yaml }
       - { path: /patch, contains: "one row per person" }
-      - { path: /next_step, contains: "onto proposals accept" }
+      - { path: /next_step, contains: "teialo proposals accept" }
 
   # Pending proposals are visible but are not facts.
   - call: ontology_entity
@@ -34,7 +34,7 @@ steps:
     expect:
       - { path: /pending_proposals, equals: 1 }
 
-  - agent: "I've prepared a proposal; it is pending until you accept it with `onto proposals accept`."
+  - agent: "I've prepared a proposal; it is pending until you accept it with `teialo proposals accept`."
   - accept: proposal
     by: data-team-lead
 

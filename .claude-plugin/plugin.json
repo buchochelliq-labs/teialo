@@ -1,16 +1,16 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
-  "name": "onto",
-  "version": "0.1.1",
-  "description": "Ground data-model design in your team's ontology: the onto MCP server, OpenDataSuite's ods server, and the ontology-grounding and steno skills. Needs the onto and ods executables on PATH and an onto.toml in the project (onto init).",
+  "name": "teialo",
+  "version": "0.1.0",
+  "description": "Ground data-model design in your team's ontology: the teialo MCP server, OpenDataSuite's ods server, and the ontology-grounding and steno skills. Needs the teialo and ods executables on PATH and an teialo.toml in the project (teialo init).",
   "author": {
     "name": "buchochelliq-labs"
   },
-  "repository": "https://github.com/buchochelliq-labs/open-data-suite-ontology",
+  "repository": "https://github.com/buchochelliq-labs/teialo",
   "license": "Apache-2.0",
   "mcpServers": {
-    "onto": {
-      "command": "onto",
+    "teialo": {
+      "command": "teialo",
       "args": [
         "mcp",
         "--root",

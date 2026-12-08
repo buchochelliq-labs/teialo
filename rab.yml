@@ -11,43 +11,43 @@
 
 packages:
   # The library crates and the CLI on crates.io, each after the crates it depends on
-  # (`cargo install onto-cli` installs the `onto` command; the name `onto` is taken).
-  - name: onto-core
+  # (`cargo install teialo` installs the `teialo` command; the name `teialo` is taken).
+  - name: teialo-core
     registry: crates.io
-    manifest: crates/onto-core/Cargo.toml
-    version: "0.1.1"
-  - name: onto-store
+    manifest: crates/teialo-core/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-store
     registry: crates.io
-    manifest: crates/onto-store/Cargo.toml
-    version: "0.1.1"
-  - name: onto-ods
+    manifest: crates/teialo-store/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-ods
     registry: crates.io
-    manifest: crates/onto-ods/Cargo.toml
-    version: "0.1.1"
-  - name: onto-workspace
+    manifest: crates/teialo-ods/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-workspace
     registry: crates.io
-    manifest: crates/onto-workspace/Cargo.toml
-    version: "0.1.1"
-  - name: onto-mcp
+    manifest: crates/teialo-workspace/Cargo.toml
+    version: "0.1.0"
+  - name: teialo-mcp
     registry: crates.io
-    manifest: crates/onto-mcp/Cargo.toml
-    version: "0.1.1"
-  - name: onto-cli
+    manifest: crates/teialo-mcp/Cargo.toml
+    version: "0.1.0"
+  - name: teialo
     registry: crates.io
-    manifest: crates/onto-cli/Cargo.toml
-    version: "0.1.1"
+    manifest: crates/teialo-cli/Cargo.toml
+    version: "0.1.0"
 
-  # The prebuilt `onto` binaries on GitHub Releases; it names the release.
-  - name: onto
+  # The prebuilt `teialo` binaries on GitHub Releases; it names the release.
+  - name: teialo
     registry: github
-    manifest: crates/onto-cli/Cargo.toml
-    version: "0.1.1"
+    manifest: crates/teialo-cli/Cargo.toml
+    version: "0.1.0"
     tag: "v{version}"
     # What the binary is built from, including the skills and agent it embeds.
     paths: ["crates/**", "Cargo.toml", "Cargo.lock", "skills/**", ".github/agents/**"]
     artifacts:
-      # onto-v<version>-<target>.tar.gz (.zip on Windows) for Linux (x86_64,
+      # teialo-v<version>-<target>.tar.gz (.zip on Windows) for Linux (x86_64,
       # arm64), macOS (arm64, x86_64) and Windows (x86_64): the kit's defaults.
       - kind: rust-binary
-        bin: onto
+        bin: teialo
         include: [README.md, LICENSE]

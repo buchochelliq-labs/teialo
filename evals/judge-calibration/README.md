@@ -2,7 +2,7 @@
 
 How often does the judge model agree with a person? Most eval criteria are
 yes/no questions for a judge model, so every score rests on its verdicts
-([#57](https://github.com/buchochelliq-labs/open-data-suite-ontology/issues/57)).
+([#57](https://github.com/buchochelliq-labs/teialo/issues/57)).
 
 | File | Holds |
 |---|---|
@@ -16,7 +16,7 @@ judge said.
 ## Labelling
 
 ```sh
-cargo run -p onto-testkit --features llm --bin onto-eval -- --label
+cargo run -p teialo-testkit --features llm --bin teialo-eval -- --label
 ```
 
 It shows each conversation as the judge saw it (tool results shortened),
@@ -28,7 +28,7 @@ own wording, as the judge is told to; add a `note` when the call is close.
 ## Checking the judge
 
 ```sh
-cargo run -p onto-testkit --features llm --bin onto-eval -- --calibrate
+cargo run -p teialo-testkit --features llm --bin teialo-eval -- --calibrate
 ```
 
 This reports Cohen's κ (with an approximate 95% interval), the confusion
@@ -38,7 +38,7 @@ same check in CI: it fails when κ is below 0.70 over at least 20 labelled
 items. With fewer labels it is reported but not enforced.
 
 `--calibrate --live` asks the judge model again (configured as for an eval
-run: `ONTO_AGENT=claude-code` with `ONTO_JUDGE_MODEL`, or `ONTO_JUDGE_*`), one
+run: `TEIALO_AGENT=claude-code` with `TEIALO_JUDGE_MODEL`, or `TEIALO_JUDGE_*`), one
 request per conversation. Add `--record` to save its verdicts as the new
 `recorded.json`, e.g. after changing the judge's prompt or model, so CI checks
 the judge as it now is.

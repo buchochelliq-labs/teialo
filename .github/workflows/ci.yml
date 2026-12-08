@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # OpenDataSuite for the onto-ods integration test (pinned like ods-erd).
+      # OpenDataSuite for the teialo-ods integration test (pinned like ods-erd).
       - run: pip install opendatasuite==0.0.2
       # The release configuration matches the manifests, and the installed
       # rab copy is unmodified (it changes only by installing again).
@@ -55,5 +55,5 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       # Tier 1 (scripted scenarios, replay, asset checks) and the model loop
-      # against a fake endpoint. The real-model episode skips without ONTO_LLM_BASE_URL.
+      # against a fake endpoint. The real-model episode skips without TEIALO_LLM_BASE_URL.
       - run: cargo test --workspace --all-features

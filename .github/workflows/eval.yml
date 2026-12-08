@@ -13,7 +13,7 @@ name: Evaluate (does the ontology help?)
 #   openrouter  OpenRouter `:free` models. Secret OPENROUTER_API_KEY. ~50 requests/day.
 #   local       llama.cpp on the runner. No key, nothing to retire; slow and weaker.
 #               `model` is a Hugging Face repo/file.gguf (default Qwen2.5 7B).
-#   custom      Any endpoint: `base_url` input and secret ONTO_LLM_API_KEY.
+#   custom      Any endpoint: `base_url` input and secret TEIALO_LLM_API_KEY.
 #
 # Secrets are read from the repository's `ai` environment (Settings →
 # Environments → ai), or from repository secrets of the same name.
@@ -100,13 +100,13 @@ jobs:
       - name: Fetch overlay sources
         run: for script in evals/overlays/*/fetch.sh; do bash "$script"; done
 
-      - name: Install Claude Code and build onto
+      - name: Install Claude Code and build teialo
         if: inputs.provider == 'claude-code'
         run: |
           npm install -g @anthropic-ai/claude-code
           claude --version
-          cargo build -p onto-cli
-          echo "ONTO_BIN=$PWD/target/debug/onto" >> "$GITHUB_ENV"
+          cargo build -p teialo
+          echo "TEIALO_BIN=$PWD/target/debug/teialo" >> "$GITHUB_ENV"
 
       - name: Cache local model
         if: inputs.provider == 'local'
@@ -143,7 +143,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          CUSTOM_API_KEY: ${{ secrets.ONTO_LLM_API_KEY }}
+          CUSTOM_API_KEY: ${{ secrets.TEIALO_LLM_API_KEY }}
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           RUNS: ${{ inputs.runs }}
           RPM: ${{ inputs.rpm }}
@@ -165,13 +165,13 @@ jobs:
             if [ -z "$CLAUDE_TOKEN" ]; then echo "::error::no CLAUDE_CODE_OAUTH_TOKEN secret: run \`claude setup-token\` and add it to the ai environment"; exit 1; fi
             # The subscription token must be used, so no API key may be set.
             unset ANTHROPIC_API_KEY
-            export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN" ONTO_AGENT=claude-code ONTO_CLAUDE_MODEL="$MODEL"
+            export CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN" TEIALO_AGENT=claude-code TEIALO_CLAUDE_MODEL="$MODEL"
             # The simulated person answers short questions: a small model is enough. The
             # judge decides the scores; on Haiku it once gave a verdict its own reason
             # contradicted, so it runs on Sonnet.
-            export ONTO_JUDGE_MODEL=sonnet ONTO_HUMAN_MODEL=haiku
+            export TEIALO_JUDGE_MODEL=sonnet TEIALO_HUMAN_MODEL=haiku
             echo "provider=claude-code model=${MODEL:-default} runs=$RUNS"
-            cargo run -p onto-testkit --features llm --bin onto-eval -- "${ARGS[@]}" 2>&1 | tee target/eval/live.log
+            cargo run -p teialo-testkit --features llm --bin teialo-eval -- "${ARGS[@]}" 2>&1 | tee target/eval/live.log
             exit 0
           fi
           case "$PROVIDER" in
@@ -182,22 +182,22 @@ jobs:
             custom)     BASE="$CUSTOM_BASE_URL";                                        KEY="$CUSTOM_API_KEY";     DEFAULT="";                         PACE="" ;;
           esac
           # Pace requests below the provider's per-minute limit instead of hitting it.
-          export ONTO_LLM_RPM="${RPM:-$PACE}"
+          export TEIALO_LLM_RPM="${RPM:-$PACE}"
           # Hosted providers answer within seconds; an overloaded one can hang, so
           # give up on a request after 2 minutes (and retry). A CPU model needs longer.
           # A conversation on a CPU model can take far longer than the default 15 minutes.
-          if [ "$PROVIDER" = "local" ]; then export ONTO_LLM_TIMEOUT_SECS=900 ONTO_RUN_TIMEOUT_MINS=90; else export ONTO_LLM_TIMEOUT_SECS=120; fi
+          if [ "$PROVIDER" = "local" ]; then export TEIALO_LLM_TIMEOUT_SECS=900 TEIALO_RUN_TIMEOUT_MINS=90; else export TEIALO_LLM_TIMEOUT_SECS=120; fi
           if [ -z "$BASE" ]; then echo "::error::base_url is required for the custom provider"; exit 1; fi
           if [ "$PROVIDER" != "local" ] && [ -z "$KEY" ]; then
             echo "::error::no API key: add the repository secret for the $PROVIDER provider (see the comment at the top of eval.yml)"; exit 1
           fi
-          export ONTO_LLM_BASE_URL="$BASE" ONTO_LLM_API_KEY="$KEY" ONTO_LLM_MODEL="${MODEL:-$DEFAULT}"
-          if [ -z "$ONTO_LLM_MODEL" ]; then echo "::error::set the model input"; exit 1; fi
-          echo "provider=$PROVIDER model=$ONTO_LLM_MODEL runs=$RUNS requests_per_minute=${ONTO_LLM_RPM:-unlimited} request_timeout=${ONTO_LLM_TIMEOUT_SECS}s"
+          export TEIALO_LLM_BASE_URL="$BASE" TEIALO_LLM_API_KEY="$KEY" TEIALO_LLM_MODEL="${MODEL:-$DEFAULT}"
+          if [ -z "$TEIALO_LLM_MODEL" ]; then echo "::error::set the model input"; exit 1; fi
+          echo "provider=$PROVIDER model=$TEIALO_LLM_MODEL runs=$RUNS requests_per_minute=${TEIALO_LLM_RPM:-unlimited} request_timeout=${TEIALO_LLM_TIMEOUT_SECS}s"
           if [ -n "$MAX_REQUESTS" ]; then ARGS+=(--max-requests "$MAX_REQUESTS"); fi
           # The live conversation log goes to the job output and, for cancelled
           # runs too, to target/eval/live.log in the uploaded artifact.
-          cargo run -p onto-testkit --features llm --bin onto-eval -- "${ARGS[@]}" 2>&1 | tee target/eval/live.log
+          cargo run -p teialo-testkit --features llm --bin teialo-eval -- "${ARGS[@]}" 2>&1 | tee target/eval/live.log
 
       - name: Summary
         if: always()

@@ -20,7 +20,7 @@ of that. It adds what ODS has no place for:
 | How should I join these tables? | ODS (`ods_plan_query`), checked against the agreed grain in the ontology |
 | What is a customer? Which model represents it? What grain did we agree? | Ontology |
 | Do our sources disagree? Which one wins, and why? | Ontology |
-| Record a decision the user just made | Ontology (`ontology_propose`, then `onto proposals accept`) |
+| Record a decision the user just made | Ontology (`ontology_propose`, then `teialo proposals accept`) |
 
 ## How they connect
 
@@ -56,7 +56,7 @@ target_dir = "target"      # optional; ODS's defaults otherwise
 infer = false              # include naming-convention keys as `inferred`
 ```
 
-**Agents use both servers.** `onto mcp` and `ods mcp` run side by side; the
+**Agents use both servers.** `teialo mcp` and `ods mcp` run side by side; the
 `ontology-grounding` skill routes structure, lineage and impact to ODS and
 meaning and agreement to the ontology, passing ids unchanged.
 
