@@ -65,3 +65,13 @@ fn model_pages_show_observed_facts_conflicts_and_known_issues() {
     let arr = &files["concepts/concept-arr.md"];
     assert!(arr.contains("## Sources disagree") && arr.contains("**unresolved**"), "{arr}");
 }
+
+/// #29: repo's statement ended in 2020; "referenced by" cites only central,
+/// which still asserts it.
+#[test]
+fn referenced_by_cites_only_sources_that_still_hold() {
+    let files = pages("paths");
+    let contract = &files["concepts/concept-contract.md"];
+    let line = contract.lines().find(|l| l.contains("renews")).unwrap_or_else(|| panic!("{contract}"));
+    assert!(line.contains("central, declared") && !line.contains("repo"), "{line}");
+}

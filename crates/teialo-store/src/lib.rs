@@ -321,13 +321,24 @@ impl Store {
     /// Every relationship of `node`, in both directions, without a limit, so a
     /// caller can filter before it counts. Edges are keyed by subject,
     /// predicate, object and qualifiers, with every source that asserted them.
+    /// Includes relationships that have ended or not begun; see [`Store::edges_at`].
     pub fn edges_of(&self, node: &str) -> Result<Vec<Edge>> {
+        self.edges_where(node, |_| true)
+    }
+
+    /// [`Store::edges_of`], but only what holds at `instant` (ISO 8601). A source
+    /// whose own statement does not hold then is not among an edge's sources.
+    pub fn edges_at(&self, node: &str, instant: &str) -> Result<Vec<Edge>> {
+        self.edges_where(node, |claim| claim.valid.holds_at(instant))
+    }
+
+    fn edges_where(&self, node: &str, keep: impl Fn(&Claim) -> bool) -> Result<Vec<Edge>> {
         let records = self.query_records(
             "SELECT claim_json, provenance_json FROM records WHERE object_entity IS NOT NULL AND (subject = ?1 OR object_entity = ?1) ORDER BY id",
             &node,
         )?;
         let mut edges: BTreeMap<(String, String, String, String), Edge> = BTreeMap::new();
-        for record in records.into_iter().filter(|r| r.provenance.authority != Authority::Proposed) {
+        for record in records.into_iter().filter(|r| r.provenance.authority != Authority::Proposed && keep(&r.claim)) {
             let Claim { subject, predicate, object, qualifiers, .. } = record.claim;
             let target = object.entity().expect("filtered to entity objects").to_string();
             let key = (subject.clone(), predicate.clone(), target.clone(), serde_json::to_string(&qualifiers)?);
@@ -520,6 +531,30 @@ mod tests {
         let around = store.neighbors("orders", 1, 10).unwrap();
         assert_eq!(around.edges.len(), 2, "{:?}", around.edges);
         assert!(around.edges.iter().all(|e| e.sources.len() == 1));
+    }
+
+    #[test]
+    fn edges_at_leaves_out_statements_that_do_not_hold() {
+        let mut store = Store::open_in_memory().unwrap();
+        let relation = |target: &str, from: Option<&str>, until: Option<&str>| {
+            let mut claim = Claim::relation("order", "billed_to", target);
+            claim.valid.from = from.map(str::to_string);
+            claim.valid.until = until.map(str::to_string);
+            claim
+        };
+        let ended = relation("invoice", None, Some("2020-01-01"));
+        let future = relation("ledger", Some("2030-01-01"), None);
+        store.replace_source(&state("repo"), &[rec(ended, "repo"), rec(future, "repo"), rec(relation("account", None, Some("2020-01-01")), "repo")]).unwrap();
+        // Another source still asserts the relationship to the account.
+        store.replace_source(&state("core"), &[rec(relation("account", None, None), "core")]).unwrap();
+
+        assert_eq!(store.edges_of("order").unwrap().len(), 3);
+        let now = store.edges_at("order", "2025-01-01T00:00:00Z").unwrap();
+        assert_eq!(now.iter().map(|e| e.object.as_str()).collect::<Vec<_>>(), ["account"]);
+        assert_eq!(now[0].sources.iter().map(|p| p.source_id.as_str()).collect::<Vec<_>>(), ["core"], "an ended statement is not cited");
+        // In both directions, and as of an earlier instant.
+        assert!(store.edges_at("invoice", "2025-01-01T00:00:00Z").unwrap().is_empty());
+        assert_eq!(store.edges_at("invoice", "2019-01-01T00:00:00Z").unwrap().len(), 1);
     }
 
     #[test]

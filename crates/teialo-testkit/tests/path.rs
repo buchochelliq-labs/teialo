@@ -174,3 +174,24 @@ async fn context_connects_the_saas_board_metrics_to_accounts() {
     );
     session.close().await.unwrap();
 }
+
+/// #29: `ontology_context` neither lists nor follows a relationship that has
+/// ended, from either end, and cites only the sources that still assert one.
+#[tokio::test]
+async fn context_leaves_out_ended_relationships() {
+    let fixture = Fixture::new("paths").unwrap();
+    let mut session = Session::start(&fixture).await.unwrap();
+
+    for id in ["concept:order", "concept:invoice"] {
+        let (ok, context) = session.call("ontology_context", json!({ "ids": [id] })).await.unwrap();
+        assert!(ok, "{context}");
+        assert!(!context.to_string().contains("billed_to"), "{context}");
+        // The other end is not pulled in as a neighbour either.
+        let other = if id == "concept:order" { "concept:invoice" } else { "concept:order" };
+        assert!(context["entities"].as_array().unwrap().iter().all(|e| e["id"] != other), "{context}");
+    }
+
+    let (_, context) = session.call("ontology_context", json!({ "ids": ["concept:renewal"] })).await.unwrap();
+    assert_eq!(context["relationships"], json!(["concept:renewal renews → concept:contract [central declared]"]), "{context}");
+    session.close().await.unwrap();
+}
