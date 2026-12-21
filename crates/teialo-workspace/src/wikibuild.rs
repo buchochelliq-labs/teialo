@@ -341,12 +341,12 @@ fn entity_page(
 
     let mut referenced_by = Vec::new();
     let mut background = Vec::new();
-    for edge in store.edges_of(id)? {
+    for edge in store.edges_at(id, &crate::now_rfc3339())? {
         if edge.object != *id || edge.subject == *id || edge.predicate == vocab::TYPE || edge.predicate == issues::AFFECTS {
             continue;
         }
-        // The store keeps relationships that have ended or not begun; one
-        // holds now only if the other entity, resolved now, still asserts it.
+        // A statement can lose to another source's; it holds only if the other
+        // entity, resolved now, still asserts it.
         let holds = resolve(&edge.subject)?.property(&edge.predicate).is_some_and(|p| {
             p.values
                 .iter()

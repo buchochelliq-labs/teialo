@@ -565,6 +565,9 @@ impl OntologyServer {
             // an edge counts, so dbt's many column edges cannot crowd out the
             // team's relationships. Qualifiers are part of an edge's identity:
             // two keys to the same table on different columns are two edges.
+            // Only what holds now: one that has ended or not begun is neither
+            // listed nor followed (#29).
+            let now = now_rfc3339();
             let seeds = order.len();
             let mut found_relationships = Vec::new();
             let mut seen = BTreeSet::new();
@@ -575,7 +578,7 @@ impl OntologyServer {
                 let mut next = Vec::new();
                 for node in &frontier {
                     let mut kept = 0;
-                    for edge in store.edges_of(node).map_err(err)? {
+                    for edge in store.edges_at(node, &now).map_err(err)? {
                         // Known issues reach an entity through `affects`; they are
                         // listed under `known_issues`, which leaves out fixed ones.
                         if edge.predicate == vocab::TYPE || (edge.predicate == issues::AFFECTS && edge.object == *node) {
