@@ -286,7 +286,7 @@ pub struct ContextResponse {
 
 struct Inner {
     workspace: Workspace,
-    store: Mutex<Store>,
+    store: Mutex<Box<dyn Store>>,
 }
 
 #[derive(Clone)]
@@ -320,12 +320,12 @@ fn omitted_note(dbt_only: usize, more: &str) -> Option<String> {
 }
 
 impl OntologyServer {
-    fn with_store<T>(&self, f: impl FnOnce(&Workspace, &Store) -> Result<T, String>) -> Result<T, String> {
+    fn with_store<T>(&self, f: impl FnOnce(&Workspace, &dyn Store) -> Result<T, String>) -> Result<T, String> {
         let store = self.inner.store.lock().map_err(|_| "store lock poisoned".to_string())?;
-        f(&self.inner.workspace, &store)
+        f(&self.inner.workspace, &**store)
     }
 
-    fn resolve(workspace: &Workspace, store: &Store, id: &str, as_of: Option<String>) -> Result<EntityView, String> {
+    fn resolve(workspace: &Workspace, store: &dyn Store, id: &str, as_of: Option<String>) -> Result<EntityView, String> {
         let mut records = store.records_about(id).map_err(err)?;
         records.extend(proposals::pending_records(store, id).map_err(err)?);
         let schema = workspace.schema(store).map_err(err)?;
@@ -333,7 +333,7 @@ impl OntologyServer {
     }
 
     /// Loaded sources, versions shortened to 12 characters.
-    fn sources(store: &Store) -> Result<Vec<SourceState>, String> {
+    fn sources(store: &dyn Store) -> Result<Vec<SourceState>, String> {
         let mut sources = store.sources().map_err(err)?;
         for source in &mut sources {
             if let Some(version) = &mut source.version {
@@ -345,7 +345,7 @@ impl OntologyServer {
     }
 
     /// Wiki articles about `id`, one line each: id, title, summary and source.
-    fn background(workspace: &Workspace, store: &Store, id: &str) -> Result<Vec<String>, String> {
+    fn background(workspace: &Workspace, store: &dyn Store, id: &str) -> Result<Vec<String>, String> {
         let wikis = workspace.wiki_sources();
         let mut lines = Vec::new();
         for edge in store.edges_of(id).map_err(err)? {
@@ -375,8 +375,8 @@ impl OntologyServer {
 
 #[tool_router(router = tool_router)]
 impl OntologyServer {
-    pub fn new(workspace: Workspace, store: Store) -> Self {
-        Self { inner: Arc::new(Inner { workspace, store: Mutex::new(store) }), tool_router: Self::tool_router() }
+    pub fn new(workspace: Workspace, store: impl Store + 'static) -> Self {
+        Self { inner: Arc::new(Inner { workspace, store: Mutex::new(Box::new(store)) }), tool_router: Self::tool_router() }
     }
 
     #[tool(

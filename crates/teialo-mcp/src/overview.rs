@@ -126,7 +126,7 @@ struct Standard {
     definition: Option<String>,
 }
 
-pub fn overview(workspace: &Workspace, store: &Store, health: Health, req: OverviewRequest) -> Result<OverviewResponse, String> {
+pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: OverviewRequest) -> Result<OverviewResponse, String> {
     let budget = req.max_chars.unwrap_or(OVERVIEW_CHARS).clamp(1_000, MAX_OVERVIEW_CHARS) as usize;
     let schema = workspace.schema(store).map_err(err)?;
     let resolver = workspace.resolver(Some(now_rfc3339()));
@@ -353,7 +353,7 @@ pub const MAX_TEAM_STANDARDS: usize = 10;
 /// entity never leads to them. `ontology_context` and `ontology_entity` list
 /// them with every answer, as the digest does, as `(id, line)` by id.
 /// Resolved at `as_of` (now when `None`), like the answer they come with.
-pub fn team_wide_standards(workspace: &Workspace, store: &Store, as_of: Option<String>) -> Result<Vec<(String, String)>, String> {
+pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Option<String>) -> Result<Vec<(String, String)>, String> {
     let schema = workspace.schema(store).map_err(err)?;
     let resolver = workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339)));
     let mut ids: Vec<String> = store

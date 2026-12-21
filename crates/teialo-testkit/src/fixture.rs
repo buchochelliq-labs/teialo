@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use teialo_store::MemoryStore;
 use teialo_workspace::{SyncOptions, SyncOutcome, Workspace};
 use tempfile::TempDir;
 
@@ -29,12 +30,34 @@ pub fn fixture_not_built(name: &str) -> Option<String> {
         .then(|| format!("fixture `{name}` is not built: run fixtures/{name}/build.sh"))
 }
 
+/// Where a fixture keeps its records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    /// In this process, shared by every store the fixture's workspaces open.
+    Memory,
+    /// In `.teialo/store.db`, where other processes (`teialo mcp`) see them too.
+    Sqlite,
+}
+
+impl Backend {
+    /// `TEIALO_TEST_STORE` (`memory` or `sqlite`), by default memory. CI runs
+    /// the tests once with each.
+    pub fn from_env() -> Result<Self> {
+        match std::env::var("TEIALO_TEST_STORE").unwrap_or_default().as_str() {
+            "" | "memory" => Ok(Self::Memory),
+            "sqlite" => Ok(Self::Sqlite),
+            other => bail!("TEIALO_TEST_STORE is `{other}`: use memory or sqlite"),
+        }
+    }
+}
+
 /// A disposable copy of a fixture workspace whose central source is a local
 /// git repository built from `packs/`, synced and locked.
 pub struct Fixture {
     _dir: TempDir,
     pub root: PathBuf,
     pub central: PathBuf,
+    pub(crate) memory: Option<MemoryStore>,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<()> {
@@ -65,6 +88,15 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Load the workspace at `root`, keeping its records in `memory` if given.
+pub(crate) fn load(root: &Path, memory: Option<MemoryStore>) -> Result<Workspace> {
+    let workspace = Workspace::load(root)?;
+    Ok(match memory {
+        Some(memory) => workspace.with_store_opener(move || Ok(Box::new(memory.clone()))),
+        None => workspace,
+    })
+}
+
 impl Fixture {
     /// Copy `fixtures/<name>` and sync it.
     pub fn new(name: &str) -> Result<Self> {
@@ -74,6 +106,11 @@ impl Fixture {
     /// Copy `fixtures/<name>`, copy `overlay`'s files over it (a variant of
     /// the fixture, e.g. one fact changed), and sync it.
     pub fn with_overlay(name: &str, overlay: Option<&Path>) -> Result<Self> {
+        Self::with_backend(name, overlay, Backend::from_env()?)
+    }
+
+    /// [`Fixture::with_overlay`], keeping the records in `backend`.
+    pub fn with_backend(name: &str, overlay: Option<&Path>, backend: Backend) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let central = dir.path().join("central");
         copy_dir(&repo_root().join("packs"), &central.join("packs"))?;
@@ -95,7 +132,7 @@ impl Fixture {
             .replace("\"ODS_BIN\"", &serde_json::to_string(&ods_binary())?);
         std::fs::write(&config, text)?;
 
-        let fixture = Self { _dir: dir, root, central };
+        let fixture = Self { _dir: dir, root, central, memory: (backend == Backend::Memory).then(MemoryStore::new) };
         let workspace = fixture.workspace()?;
         // Fixture commands are part of this repository; trust them as a person would.
         for source in &workspace.config.sources {
@@ -110,8 +147,9 @@ impl Fixture {
         Ok(fixture)
     }
 
+    /// Load the workspace, with its store in the fixture's backend.
     pub fn workspace(&self) -> Result<Workspace> {
-        Ok(Workspace::load(&self.root)?)
+        load(&self.root, self.memory.clone())
     }
 
     /// Contents of every repository file outside the machine-local state directory.

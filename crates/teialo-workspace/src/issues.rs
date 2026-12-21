@@ -50,7 +50,7 @@ fn affects_any(target: &str, ids: &[String]) -> bool {
 
 /// Issues in `scope` that affect one of `ids` or one of their columns
 /// (`<id>#<column>`), or every issue in scope when `ids` is `None`; by id.
-pub fn known_issues(workspace: &Workspace, store: &Store, ids: Option<&[String]>, scope: &Scope) -> Result<Vec<KnownIssue>> {
+pub fn known_issues(workspace: &Workspace, store: &dyn Store, ids: Option<&[String]>, scope: &Scope) -> Result<Vec<KnownIssue>> {
     let instant = match scope {
         Scope::Current(t) | Scope::At(t) => Some(t.as_str()),
         Scope::All => None,

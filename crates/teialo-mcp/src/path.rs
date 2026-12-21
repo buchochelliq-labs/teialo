@@ -99,7 +99,7 @@ fn current(view: &EntityView) -> Current {
 /// Find the shortest paths from `req.from` to `req.to`.
 pub fn find(
     workspace: &Workspace,
-    store: &Store,
+    store: &dyn Store,
     req: &PathRequest,
     resolve: &dyn Fn(&str) -> Result<EntityView, String>,
     notice: &str,

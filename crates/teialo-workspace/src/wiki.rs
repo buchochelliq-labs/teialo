@@ -84,7 +84,7 @@ impl LinkIndex {
 
     /// Ids, labels and aliases in `store`, leaving out records from `skip`
     /// (the wiki sources themselves).
-    pub fn from_store(store: &Store, skip: &BTreeSet<String>) -> Result<Self, teialo_store::StoreError> {
+    pub fn from_store(store: &dyn Store, skip: &BTreeSet<String>) -> Result<Self, teialo_store::StoreError> {
         let mut index = Self::default();
         for predicate in [vocab::LABEL, vocab::ALIAS] {
             for record in store.records_with_predicate(predicate)? {

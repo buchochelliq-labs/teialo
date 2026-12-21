@@ -1,22 +1,39 @@
-//! Local store for synced records.
+//! Storage for synced records, behind one interface.
 //!
-//! One SQLite file holds every source's current generation, a full-text index
-//! over entity text and pending proposals. Following dbt-skills ADR 0001 this is
-//! the baseline retrieval engine; graph walks are bounded and report truncation
-//! instead of silently returning a partial answer as complete.
+//! [`Store`] is what the rest of Teialo needs from a backend: each source's
+//! current generation, replaced atomically; the records of an entity; search
+//! over entity text; and proposals. Two backends are included:
+//!
+//! - [`MemoryStore`]: no files and no C code, for tests and for embedding.
+//! - `SqliteStore` (feature `sqlite`, on by default): one file on disk.
+//!
+//! Every backend passes the same checks, in `conformance` (feature
+//! `conformance`). Graph walks are written once, on top of the interface; they
+//! are bounded and report truncation instead of silently returning a partial
+//! answer as complete.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::path::Path;
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use teialo_core::{Authority, Claim, Layer, Provenance, Record, vocab};
+use teialo_core::{Authority, Claim, Layer, Provenance, Record};
+
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
+mod memory;
+#[cfg(feature = "sqlite")]
+mod sqlite;
+mod text;
+
+pub use memory::MemoryStore;
+#[cfg(feature = "sqlite")]
+pub use sqlite::SqliteStore;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    /// The backend itself failed, e.g. SQLite could not read its file.
     #[error(transparent)]
-    Sqlite(#[from] rusqlite::Error),
+    Backend(Box<dyn std::error::Error + Send + Sync>),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error("{0}")]
@@ -85,202 +102,62 @@ pub struct StoredProposal {
     pub payload: serde_json::Value,
 }
 
-pub struct Store {
-    conn: Connection,
-}
+/// A storage backend. Methods taking `&self` may be called while others read;
+/// a `Store` moves between threads but is not shared by them without a lock.
+pub trait Store: Send {
+    /// Atomically replace one source's records with a complete new generation:
+    /// after an error, the previous one is still there. A record attributed to
+    /// another source or layer is refused (see [`check_attribution`]), and a
+    /// claim a source states twice is kept once.
+    fn replace_source(&mut self, state: &SourceState, records: &[Record]) -> Result<()>;
 
-/// Bump when a derived table changes shape; see [`Store::init`].
-const SCHEMA_VERSION: i64 = 1;
+    /// Forget a source and its records. Unknown sources are ignored.
+    fn remove_source(&mut self, source_id: &str) -> Result<()>;
 
-const SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS sources (
-    source_id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    layer TEXT NOT NULL,
-    version TEXT,
-    synced_at TEXT NOT NULL,
-    record_count INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS records (
-    id INTEGER PRIMARY KEY,
-    source_id TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE,
-    claim_id TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    predicate TEXT NOT NULL,
-    object_entity TEXT,
-    claim_json TEXT NOT NULL,
-    provenance_json TEXT NOT NULL,
-    UNIQUE (source_id, claim_id)
-);
-CREATE INDEX IF NOT EXISTS records_subject ON records(subject);
-CREATE INDEX IF NOT EXISTS records_object ON records(object_entity) WHERE object_entity IS NOT NULL;
-CREATE INDEX IF NOT EXISTS records_predicate ON records(predicate);
-CREATE VIRTUAL TABLE IF NOT EXISTS entity_text USING fts5(entity_id UNINDEXED, id_text, body, tokenize = "porter unicode61");
-CREATE TABLE IF NOT EXISTS proposals (
-    digest TEXT PRIMARY KEY,
-    status TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    payload_json TEXT NOT NULL
-);
-"#;
+    /// Every source's state, by id.
+    fn sources(&self) -> Result<Vec<SourceState>>;
 
-fn enum_text<T: Serialize>(value: &T) -> Result<String> {
-    match serde_json::to_value(value)? {
-        serde_json::Value::String(s) => Ok(s),
-        other => Err(StoreError::Invalid(format!("expected string enum, got {other}"))),
-    }
-}
-
-fn enum_parse<T: for<'de> Deserialize<'de>>(text: String) -> Result<T> {
-    Ok(serde_json::from_value(serde_json::Value::String(text))?)
-}
-
-impl Store {
-    pub fn open(path: &Path) -> Result<Self> {
-        Self::init(Connection::open(path)?)
-    }
-
-    pub fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
-    }
-
-    fn init(mut conn: Connection) -> Result<Self> {
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        let tx = conn.transaction()?;
-        if version < SCHEMA_VERSION {
-            // Derived indexes are rebuilt from records; records and proposals are kept.
-            tx.execute_batch("DROP TABLE IF EXISTS entity_text;")?;
-        }
-        tx.execute_batch(SCHEMA)?;
-        if version < SCHEMA_VERSION {
-            rebuild_text_index(&tx)?;
-            tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
-        }
-        tx.commit()?;
-        Ok(Self { conn })
-    }
-
-    /// Atomically replace one source's records with a complete new generation.
-    pub fn replace_source(&mut self, state: &SourceState, records: &[Record]) -> Result<()> {
-        for record in records {
-            if record.provenance.source_id != state.source_id || record.provenance.layer != state.layer {
-                return Err(StoreError::Invalid(format!(
-                    "record attributed to `{}`/{:?} cannot be stored for source `{}`/{:?}",
-                    record.provenance.source_id, record.provenance.layer, state.source_id, state.layer
-                )));
-            }
-        }
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM sources WHERE source_id = ?1", [&state.source_id])?;
-        tx.execute(
-            "INSERT INTO sources (source_id, kind, layer, version, synced_at, record_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![state.source_id, state.kind, enum_text(&state.layer)?, state.version, state.synced_at, records.len() as i64],
-        )?;
-        {
-            let mut insert = tx.prepare(
-                "INSERT OR IGNORE INTO records (source_id, claim_id, subject, predicate, object_entity, claim_json, provenance_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
-            for r in records {
-                insert.execute(params![
-                    state.source_id,
-                    r.claim.id(),
-                    r.claim.subject,
-                    r.claim.predicate,
-                    r.claim.object.entity(),
-                    serde_json::to_string(&r.claim)?,
-                    serde_json::to_string(&r.provenance)?,
-                ])?;
-            }
-        }
-        rebuild_text_index(&tx)?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    pub fn remove_source(&mut self, source_id: &str) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM sources WHERE source_id = ?1", [source_id])?;
-        rebuild_text_index(&tx)?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    pub fn sources(&self) -> Result<Vec<SourceState>> {
-        let mut stmt = self.conn.prepare("SELECT source_id, kind, layer, version, synced_at, record_count FROM sources ORDER BY source_id")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get(3)?, row.get(4)?, row.get::<_, i64>(5)?))
-        })?;
-        rows.map(|row| {
-            let (source_id, kind, layer, version, synced_at, count) = row?;
-            Ok(SourceState { source_id, kind, layer: enum_parse(layer)?, version, synced_at, record_count: count as usize })
-        })
-        .collect()
-    }
-
-    fn query_records(&self, sql: &str, param: &dyn rusqlite::ToSql) -> Result<Vec<Record>> {
-        let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([param], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
-        rows.map(|row| {
-            let (claim, provenance) = row?;
-            Ok(Record { claim: serde_json::from_str(&claim)?, provenance: serde_json::from_str(&provenance)? })
-        })
-        .collect()
-    }
-
-    /// Every record whose subject is `id`.
-    pub fn records_about(&self, id: &str) -> Result<Vec<Record>> {
-        self.query_records("SELECT claim_json, provenance_json FROM records WHERE subject = ?1 ORDER BY id", &id)
-    }
+    /// Every record whose subject is `id`, in the order they were stored: the
+    /// source replaced last comes last. The same holds for the methods below.
+    fn records_about(&self, id: &str) -> Result<Vec<Record>>;
 
     /// Records using `predicate`, e.g. to build a schema.
-    pub fn records_with_predicate(&self, predicate: &str) -> Result<Vec<Record>> {
-        self.query_records("SELECT claim_json, provenance_json FROM records WHERE predicate = ?1 ORDER BY id", &predicate)
-    }
+    fn records_with_predicate(&self, predicate: &str) -> Result<Vec<Record>>;
+
+    /// Every record linking `node` to an entity, in either direction, whatever
+    /// its authority or validity. One linking `node` to itself is given once.
+    fn relationships_of(&self, node: &str) -> Result<Vec<Record>>;
 
     /// Every subject with at least one record, in order.
-    pub fn subjects(&self) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare("SELECT DISTINCT subject FROM records ORDER BY subject")?;
-        let rows = stmt.query_map([], |row| row.get(0))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    fn subjects(&self) -> Result<Vec<String>>;
+
+    /// Whether `id` is the subject of a record.
+    fn entity_exists(&self, id: &str) -> Result<bool> {
+        Ok(!self.records_about(id)?.is_empty())
     }
 
-    pub fn entity_exists(&self, id: &str) -> Result<bool> {
-        Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM records WHERE subject = ?1)", [id], |row| row.get(0))?)
-    }
+    /// Ranked lexical search over entity ids, labels, aliases and definitions,
+    /// without pending proposals. All terms must match, each as the start of a
+    /// word; if nothing does, any term may match. Columns
+    /// (`<asset id>#<column>`) rank after everything else. Scores are only
+    /// comparable within one answer, and may differ between backends.
+    fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>>;
 
-    /// Ranked lexical search over entity ids, labels, aliases and definitions.
-    /// All terms must match; if nothing does, any term may match.
-    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
-        let terms: Vec<String> = query.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).map(|t| format!("\"{}\"*", t.to_lowercase())).collect();
-        if terms.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut hits = self.fts(&terms.join(" AND "), limit)?;
-        if hits.is_empty() && terms.len() > 1 {
-            hits = self.fts(&terms.join(" OR "), limit)?;
-        }
-        Ok(hits)
-    }
+    /// Store a proposal; one with the same digest is kept as it is.
+    fn put_proposal(&self, proposal: &StoredProposal) -> Result<()>;
 
-    fn fts(&self, expression: &str, limit: usize) -> Result<Vec<SearchHit>> {
-        // Columns (`<asset id>#<column>`) rank after models and concepts: a model
-        // has many columns, which would otherwise crowd the entities themselves out.
-        let mut stmt = self.conn.prepare(
-            "SELECT entity_id, bm25(entity_text, 4.0, 1.0) AS score FROM entity_text WHERE entity_text MATCH ?1 \
-             ORDER BY instr(entity_id, '#') > 0, score, entity_id LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![expression, limit as i64], |row| Ok(SearchHit { id: row.get(0)?, score: -row.get::<_, f64>(1)? }))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
-    }
+    fn proposal(&self, digest: &str) -> Result<Option<StoredProposal>>;
+
+    /// Proposals with `status`, or all of them, oldest first.
+    fn proposals(&self, status: Option<ProposalStatus>) -> Result<Vec<StoredProposal>>;
+
+    /// Fails for an unknown digest.
+    fn set_proposal_status(&self, digest: &str, status: ProposalStatus) -> Result<()>;
 
     /// Breadth-first walk over entity-valued claims in both directions.
     /// Stops once `max_edges` distinct edges are collected and reports truncation.
-    pub fn neighbors(&self, root: &str, depth: usize, max_edges: usize) -> Result<Neighborhood> {
-        // Qualifiers are part of an edge's identity: two foreign keys to the same
-        // table on different columns are two relationships, not one.
-        let mut edges: BTreeMap<(String, String, String, String), Edge> = BTreeMap::new();
+    fn neighbors(&self, root: &str, depth: usize, max_edges: usize) -> Result<Neighborhood> {
+        let mut edges = Edges::new();
         let mut seen: HashSet<String> = HashSet::from([root.to_string()]);
         let mut queue = VecDeque::from([(root.to_string(), 0usize)]);
         let mut completeness = Completeness::CompleteWithinDepth;
@@ -289,27 +166,17 @@ impl Store {
             if level >= depth {
                 continue;
             }
-            let records = self.query_records(
-                "SELECT claim_json, provenance_json FROM records WHERE object_entity IS NOT NULL AND (subject = ?1 OR object_entity = ?1) ORDER BY id",
-                &node,
-            )?;
-            for record in records {
+            for record in self.relationships_of(&node)? {
                 if record.provenance.authority == Authority::Proposed {
                     continue;
                 }
-                let Claim { subject, predicate, object, qualifiers, .. } = record.claim;
-                let target = object.entity().expect("filtered to entity objects").to_string();
-                let key = (subject.clone(), predicate.clone(), target.clone(), serde_json::to_string(&qualifiers)?);
+                let key = edge_key(&record.claim)?;
                 if !edges.contains_key(&key) && edges.len() >= max_edges {
                     completeness = Completeness::Truncated;
                     break 'walk;
                 }
-                let other = if subject == node { target.clone() } else { subject.clone() };
-                edges
-                    .entry(key)
-                    .or_insert_with(|| Edge { subject, predicate, object: target, qualifiers, sources: Vec::new() })
-                    .sources
-                    .push(record.provenance);
+                let other = if key.0 == node { key.2.clone() } else { key.0.clone() };
+                add_edge(&mut edges, key, record);
                 if seen.insert(other.clone()) {
                     queue.push_back((other, level + 1));
                 }
@@ -322,249 +189,121 @@ impl Store {
     /// caller can filter before it counts. Edges are keyed by subject,
     /// predicate, object and qualifiers, with every source that asserted them.
     /// Includes relationships that have ended or not begun; see [`Store::edges_at`].
-    pub fn edges_of(&self, node: &str) -> Result<Vec<Edge>> {
-        self.edges_where(node, |_| true)
+    fn edges_of(&self, node: &str) -> Result<Vec<Edge>> {
+        collect_edges(self.relationships_of(node)?)
     }
 
     /// [`Store::edges_of`], but only what holds at `instant` (ISO 8601). A source
     /// whose own statement does not hold then is not among an edge's sources.
-    pub fn edges_at(&self, node: &str, instant: &str) -> Result<Vec<Edge>> {
-        self.edges_where(node, |claim| claim.valid.holds_at(instant))
-    }
-
-    fn edges_where(&self, node: &str, keep: impl Fn(&Claim) -> bool) -> Result<Vec<Edge>> {
-        let records = self.query_records(
-            "SELECT claim_json, provenance_json FROM records WHERE object_entity IS NOT NULL AND (subject = ?1 OR object_entity = ?1) ORDER BY id",
-            &node,
-        )?;
-        let mut edges: BTreeMap<(String, String, String, String), Edge> = BTreeMap::new();
-        for record in records.into_iter().filter(|r| r.provenance.authority != Authority::Proposed && keep(&r.claim)) {
-            let Claim { subject, predicate, object, qualifiers, .. } = record.claim;
-            let target = object.entity().expect("filtered to entity objects").to_string();
-            let key = (subject.clone(), predicate.clone(), target.clone(), serde_json::to_string(&qualifiers)?);
-            edges.entry(key).or_insert_with(|| Edge { subject, predicate, object: target, qualifiers, sources: Vec::new() }).sources.push(record.provenance);
-        }
-        Ok(edges.into_values().collect())
-    }
-
-    pub fn put_proposal(&self, proposal: &StoredProposal) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO proposals (digest, status, created_at, payload_json) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(digest) DO NOTHING",
-            params![proposal.digest, enum_text(&proposal.status)?, proposal.created_at, serde_json::to_string(&proposal.payload)?],
-        )?;
-        Ok(())
-    }
-
-    pub fn proposal(&self, digest: &str) -> Result<Option<StoredProposal>> {
-        self.conn
-            .query_row("SELECT digest, status, created_at, payload_json FROM proposals WHERE digest = ?1", [digest], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
-            })
-            .optional()?
-            .map(|(digest, status, created_at, payload)| {
-                Ok(StoredProposal { digest, status: enum_parse(status)?, created_at, payload: serde_json::from_str(&payload)? })
-            })
-            .transpose()
-    }
-
-    pub fn proposals(&self, status: Option<ProposalStatus>) -> Result<Vec<StoredProposal>> {
-        let mut stmt = self.conn.prepare("SELECT digest FROM proposals ORDER BY created_at, digest")?;
-        let digests: Vec<String> = stmt.query_map([], |row| row.get(0))?.collect::<std::result::Result<_, _>>()?;
-        let mut out = Vec::new();
-        for digest in digests {
-            if let Some(p) = self.proposal(&digest)?
-                && status.is_none_or(|s| s == p.status)
-            {
-                out.push(p);
-            }
-        }
-        Ok(out)
-    }
-
-    pub fn set_proposal_status(&self, digest: &str, status: ProposalStatus) -> Result<()> {
-        let changed = self.conn.execute("UPDATE proposals SET status = ?2 WHERE digest = ?1", params![digest, enum_text(&status)?])?;
-        if changed == 0 {
-            return Err(StoreError::Invalid(format!("unknown proposal {digest}")));
-        }
-        Ok(())
+    fn edges_at(&self, node: &str, instant: &str) -> Result<Vec<Edge>> {
+        let mut records = self.relationships_of(node)?;
+        records.retain(|r| r.claim.valid.holds_at(instant));
+        collect_edges(records)
     }
 }
 
-/// Rebuild the search index from scratch. Fine at project scale; an
-/// incremental index is a later optimisation.
-fn rebuild_text_index(tx: &Transaction<'_>) -> Result<()> {
-    tx.execute("DELETE FROM entity_text", [])?;
-    let mut texts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    {
-        let mut stmt = tx.prepare("SELECT DISTINCT subject FROM records")?;
-        for subject in stmt.query_map([], |row| row.get::<_, String>(0))? {
-            texts.entry(subject?).or_default();
-        }
-        let placeholders = vocab::SEARCHABLE.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
-        let sql = format!("SELECT subject, claim_json, provenance_json FROM records WHERE predicate IN ({placeholders})");
-        let mut stmt = tx.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(vocab::SEARCHABLE.iter()), |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
-        })?;
-        for row in rows {
-            let (subject, claim, provenance) = row?;
-            let claim: Claim = serde_json::from_str(&claim)?;
-            let provenance: Provenance = serde_json::from_str(&provenance)?;
-            if provenance.authority == Authority::Proposed {
-                continue;
-            }
-            if let Some(text) = claim.object.as_text() {
-                texts.entry(subject).or_default().insert(text.to_string());
-            }
-        }
+/// Qualifiers are part of an edge's identity: two foreign keys to the same
+/// table on different columns are two relationships, not one.
+type EdgeKey = (String, String, String, String);
+type Edges = BTreeMap<EdgeKey, Edge>;
+
+fn edge_key(claim: &Claim) -> Result<EdgeKey> {
+    let object = claim.object.entity().ok_or_else(|| StoreError::Invalid(format!("`{} {}` is not a relationship", claim.subject, claim.predicate)))?;
+    Ok((claim.subject.clone(), claim.predicate.clone(), object.to_string(), serde_json::to_string(&claim.qualifiers)?))
+}
+
+fn add_edge(edges: &mut Edges, key: EdgeKey, record: Record) {
+    let (subject, predicate, object, _) = key.clone();
+    let edge = edges.entry(key).or_insert_with(|| Edge { subject, predicate, object, qualifiers: record.claim.qualifiers, sources: Vec::new() });
+    edge.sources.push(record.provenance);
+}
+
+fn collect_edges(records: Vec<Record>) -> Result<Vec<Edge>> {
+    let mut edges = Edges::new();
+    for record in records.into_iter().filter(|r| r.provenance.authority != Authority::Proposed) {
+        add_edge(&mut edges, edge_key(&record.claim)?, record);
     }
-    let mut insert = tx.prepare("INSERT INTO entity_text (entity_id, id_text, body) VALUES (?1, ?2, ?3)")?;
-    for (id, body) in texts {
-        insert.execute(params![id, id, body.into_iter().collect::<Vec<_>>().join("\n")])?;
+    Ok(edges.into_values().collect())
+}
+
+/// Refuse a generation with a record attributed to another source or layer.
+/// Every backend calls this before it writes.
+pub fn check_attribution(state: &SourceState, records: &[Record]) -> Result<()> {
+    for record in records {
+        if record.provenance.source_id != state.source_id || record.provenance.layer != state.layer {
+            return Err(StoreError::Invalid(format!(
+                "record attributed to `{}`/{:?} cannot be stored for source `{}`/{:?}",
+                record.provenance.source_id, record.provenance.layer, state.source_id, state.layer
+            )));
+        }
     }
     Ok(())
+}
+
+/// A boxed store is a store, so code can hold `Box<dyn Store>` and pass it on.
+impl<S: Store + ?Sized> Store for Box<S> {
+    fn replace_source(&mut self, state: &SourceState, records: &[Record]) -> Result<()> {
+        (**self).replace_source(state, records)
+    }
+    fn remove_source(&mut self, source_id: &str) -> Result<()> {
+        (**self).remove_source(source_id)
+    }
+    fn sources(&self) -> Result<Vec<SourceState>> {
+        (**self).sources()
+    }
+    fn records_about(&self, id: &str) -> Result<Vec<Record>> {
+        (**self).records_about(id)
+    }
+    fn records_with_predicate(&self, predicate: &str) -> Result<Vec<Record>> {
+        (**self).records_with_predicate(predicate)
+    }
+    fn relationships_of(&self, node: &str) -> Result<Vec<Record>> {
+        (**self).relationships_of(node)
+    }
+    fn subjects(&self) -> Result<Vec<String>> {
+        (**self).subjects()
+    }
+    fn entity_exists(&self, id: &str) -> Result<bool> {
+        (**self).entity_exists(id)
+    }
+    fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
+        (**self).search(query, limit)
+    }
+    fn put_proposal(&self, proposal: &StoredProposal) -> Result<()> {
+        (**self).put_proposal(proposal)
+    }
+    fn proposal(&self, digest: &str) -> Result<Option<StoredProposal>> {
+        (**self).proposal(digest)
+    }
+    fn proposals(&self, status: Option<ProposalStatus>) -> Result<Vec<StoredProposal>> {
+        (**self).proposals(status)
+    }
+    fn set_proposal_status(&self, digest: &str, status: ProposalStatus) -> Result<()> {
+        (**self).set_proposal_status(digest, status)
+    }
+    fn neighbors(&self, root: &str, depth: usize, max_edges: usize) -> Result<Neighborhood> {
+        (**self).neighbors(root, depth, max_edges)
+    }
+    fn edges_of(&self, node: &str) -> Result<Vec<Edge>> {
+        (**self).edges_of(node)
+    }
+    fn edges_at(&self, node: &str, instant: &str) -> Result<Vec<Edge>> {
+        (**self).edges_at(node, instant)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn state(id: &str) -> SourceState {
-        SourceState { source_id: id.into(), kind: "test".into(), layer: Layer::Central, version: Some("v1".into()), synced_at: "now".into(), record_count: 0 }
-    }
-
-    fn rec(claim: Claim, source: &str) -> Record {
-        Record { claim, provenance: Provenance::new(source, Layer::Central, Authority::Declared) }
-    }
-
-    fn sample() -> Store {
-        let mut store = Store::open_in_memory().unwrap();
-        let records = vec![
-            rec(Claim::literal("concept:customer", vocab::LABEL, "Customer"), "core"),
-            rec(Claim::literal("concept:customer", vocab::ALIAS, "account holder"), "core"),
-            rec(Claim::literal("concept:order_line", vocab::LABEL, "Order line"), "core"),
-            rec(Claim::relation("concept:customer", "places", "concept:order"), "core"),
-            rec(Claim::relation("concept:order", "contains", "concept:order_line"), "core"),
-            rec(Claim::relation("concept:order_line", "references", "concept:product"), "core"),
-            rec(Claim::relation("concept:order", "contains", "concept:order"), "core"),
-        ];
-        store.replace_source(&state("core"), &records).unwrap();
-        store
-    }
-
     #[test]
-    fn search_matches_ids_labels_and_aliases() {
-        let store = sample();
-        assert_eq!(store.search("customer", 10).unwrap()[0].id, "concept:customer");
-        assert_eq!(store.search("account holder", 10).unwrap()[0].id, "concept:customer");
-        assert_eq!(store.search("order_line", 10).unwrap()[0].id, "concept:order_line");
-        // Porter stemming matches plurals.
-        assert_eq!(store.search("customers", 10).unwrap()[0].id, "concept:customer");
-        assert!(store.search("   ", 10).unwrap().is_empty());
-        // No result has both terms, so it falls back to either.
-        assert!(!store.search("customer zebra", 10).unwrap().is_empty());
+    fn memory_conforms() {
+        conformance::run(&|| Box::new(MemoryStore::new()));
     }
 
+    #[cfg(feature = "sqlite")]
     #[test]
-    fn search_ranks_models_and_concepts_before_columns() {
-        let mut store = Store::open_in_memory().unwrap();
-        let mut records = vec![rec(Claim::literal("model.shop.order_events", vocab::LABEL, "order_events"), "dbt")];
-        for column in ["order_id", "order_date", "order_status", "order_total"] {
-            records.push(rec(Claim::literal(format!("model.shop.orders#{column}"), vocab::LABEL, column), "dbt"));
-        }
-        store.replace_source(&state("dbt"), &records).unwrap();
-        let hits = store.search("order", 3).unwrap();
-        assert_eq!(hits[0].id, "model.shop.order_events", "{hits:?}");
-        // Columns are still found when nothing else matches.
-        assert_eq!(store.search("order_total", 3).unwrap()[0].id, "model.shop.orders#order_total");
-    }
-
-    #[test]
-    fn replace_is_per_source_and_rejects_impersonation() {
-        let mut store = sample();
-        store.replace_source(&state("core"), &[rec(Claim::literal("concept:x", vocab::LABEL, "X"), "core")]).unwrap();
-        assert!(!store.entity_exists("concept:customer").unwrap());
-        assert!(store.replace_source(&state("core"), &[rec(Claim::literal("a", vocab::LABEL, "A"), "other")]).is_err());
-    }
-
-    #[test]
-    fn neighbors_are_bounded_and_report_truncation() {
-        let store = sample();
-        let one = store.neighbors("concept:order", 1, 100).unwrap();
-        assert_eq!(one.completeness, Completeness::CompleteWithinDepth);
-        assert_eq!(one.edges.len(), 3, "customer->order, order->order_line, self loop");
-
-        let two = store.neighbors("concept:customer", 3, 100).unwrap();
-        assert!(two.edges.iter().any(|e| e.object == "concept:product"));
-
-        let capped = store.neighbors("concept:customer", 3, 2).unwrap();
-        assert_eq!(capped.completeness, Completeness::Truncated);
-        assert_eq!(capped.edges.len(), 2);
-    }
-
-    #[test]
-    fn upgrading_an_old_store_rebuilds_the_search_index() {
-        let dir = std::env::temp_dir().join(format!("teialo-store-upgrade-{}", std::process::id()));
-        let _ = std::fs::remove_file(&dir);
-        {
-            let conn = Connection::open(&dir).unwrap();
-            conn.execute_batch(&SCHEMA.replace(r#", tokenize = "porter unicode61""#, "")).unwrap();
-        }
-        let mut store = Store::open(&dir).unwrap();
-        store.replace_source(&state("core"), &[rec(Claim::literal("concept:customer", vocab::LABEL, "Customer"), "core")]).unwrap();
-        drop(store);
-        let store = Store::open(&dir).unwrap();
-        assert_eq!(store.search("customers", 5).unwrap().len(), 1);
-        let _ = std::fs::remove_file(&dir);
-    }
-
-    #[test]
-    fn edges_with_different_qualifiers_stay_distinct() {
-        let mut store = Store::open_in_memory().unwrap();
-        let fk = |column: &str| {
-            let mut claim = Claim::relation("orders", "references", "customers");
-            claim.qualifiers.insert("from_columns".into(), serde_json::json!([column]));
-            claim
-        };
-        store.replace_source(&state("core"), &[rec(fk("billing_customer_id"), "core"), rec(fk("shipping_customer_id"), "core")]).unwrap();
-        let around = store.neighbors("orders", 1, 10).unwrap();
-        assert_eq!(around.edges.len(), 2, "{:?}", around.edges);
-        assert!(around.edges.iter().all(|e| e.sources.len() == 1));
-    }
-
-    #[test]
-    fn edges_at_leaves_out_statements_that_do_not_hold() {
-        let mut store = Store::open_in_memory().unwrap();
-        let relation = |target: &str, from: Option<&str>, until: Option<&str>| {
-            let mut claim = Claim::relation("order", "billed_to", target);
-            claim.valid.from = from.map(str::to_string);
-            claim.valid.until = until.map(str::to_string);
-            claim
-        };
-        let ended = relation("invoice", None, Some("2020-01-01"));
-        let future = relation("ledger", Some("2030-01-01"), None);
-        store.replace_source(&state("repo"), &[rec(ended, "repo"), rec(future, "repo"), rec(relation("account", None, Some("2020-01-01")), "repo")]).unwrap();
-        // Another source still asserts the relationship to the account.
-        store.replace_source(&state("core"), &[rec(relation("account", None, None), "core")]).unwrap();
-
-        assert_eq!(store.edges_of("order").unwrap().len(), 3);
-        let now = store.edges_at("order", "2025-01-01T00:00:00Z").unwrap();
-        assert_eq!(now.iter().map(|e| e.object.as_str()).collect::<Vec<_>>(), ["account"]);
-        assert_eq!(now[0].sources.iter().map(|p| p.source_id.as_str()).collect::<Vec<_>>(), ["core"], "an ended statement is not cited");
-        // In both directions, and as of an earlier instant.
-        assert!(store.edges_at("invoice", "2025-01-01T00:00:00Z").unwrap().is_empty());
-        assert_eq!(store.edges_at("invoice", "2019-01-01T00:00:00Z").unwrap().len(), 1);
-    }
-
-    #[test]
-    fn proposals_round_trip() {
-        let store = sample();
-        let p = StoredProposal { digest: "abc".into(), status: ProposalStatus::Pending, created_at: "t".into(), payload: serde_json::json!({"x": 1}) };
-        store.put_proposal(&p).unwrap();
-        store.set_proposal_status("abc", ProposalStatus::Accepted).unwrap();
-        assert_eq!(store.proposal("abc").unwrap().unwrap().status, ProposalStatus::Accepted);
-        assert!(store.proposals(Some(ProposalStatus::Pending)).unwrap().is_empty());
-        assert!(store.set_proposal_status("nope", ProposalStatus::Rejected).is_err());
+    fn sqlite_conforms() {
+        conformance::run(&|| Box::new(SqliteStore::open_in_memory().unwrap()));
     }
 }

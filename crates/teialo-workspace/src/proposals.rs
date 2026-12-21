@@ -104,7 +104,7 @@ fn words(text: &str) -> BTreeSet<String> {
 /// declared predicates whose id, label or definition share words with the
 /// proposed predicate's name. In a pilot run, one rule was recorded under a different invented
 /// predicate in each run (#29).
-pub fn check_vocabulary(store: &Store, request: &ProposalRequest) -> Result<VocabularyCheck> {
+pub fn check_vocabulary(store: &dyn Store, request: &ProposalRequest) -> Result<VocabularyCheck> {
     let predicate = request.predicate.as_str();
     let declared: BTreeSet<String> = store
         .records_with_predicate(vocab::TYPE)?
@@ -176,7 +176,7 @@ fn claim_def(request: &ProposalRequest, digest: Option<&str>, accepted_by: Optio
 }
 
 /// Validate and store a pending proposal. Idempotent for identical requests.
-pub fn prepare(workspace: &Workspace, store: &Store, request: ProposalRequest, as_of: Option<String>) -> Result<Proposal> {
+pub fn prepare(workspace: &Workspace, store: &dyn Store, request: ProposalRequest, as_of: Option<String>) -> Result<Proposal> {
     validate(&request)?;
     let (target, dir) = workspace.proposal_target()?;
     let digest = canonical_digest(&(&request, &target.id));
@@ -215,7 +215,7 @@ pub fn prepare(workspace: &Workspace, store: &Store, request: ProposalRequest, a
 }
 
 /// Pending proposals with their requests.
-pub fn pending(store: &Store) -> Result<Vec<(String, ProposalRequest)>> {
+pub fn pending(store: &dyn Store) -> Result<Vec<(String, ProposalRequest)>> {
     store
         .proposals(Some(ProposalStatus::Pending))?
         .into_iter()
@@ -225,7 +225,7 @@ pub fn pending(store: &Store) -> Result<Vec<(String, ProposalRequest)>> {
 
 /// Pending proposals about `subject` as `Proposed` records, so resolution can
 /// show them next to (never as) values.
-pub fn pending_records(store: &Store, subject: &str) -> Result<Vec<Record>> {
+pub fn pending_records(store: &dyn Store, subject: &str) -> Result<Vec<Record>> {
     Ok(pending(store)?
         .into_iter()
         .filter(|(_, request)| request.subject == subject)
@@ -239,7 +239,7 @@ pub fn pending_records(store: &Store, subject: &str) -> Result<Vec<Record>> {
 }
 
 /// Human acceptance: append the claim to the target pack and resync it.
-pub fn accept(workspace: &Workspace, store: &mut Store, digest: &str, accepted_by: &str) -> Result<String> {
+pub fn accept(workspace: &Workspace, store: &mut dyn Store, digest: &str, accepted_by: &str) -> Result<String> {
     let stored = store.proposal(digest)?.ok_or_else(|| invalid(format!("unknown proposal {digest}")))?;
     if stored.status != ProposalStatus::Pending {
         return Err(invalid(format!("proposal {digest} is {:?}, not pending", stored.status)));
@@ -268,7 +268,7 @@ pub fn accept(workspace: &Workspace, store: &mut Store, digest: &str, accepted_b
     Ok(path.to_string_lossy().into_owned())
 }
 
-pub fn reject(store: &Store, digest: &str) -> Result<()> {
+pub fn reject(store: &dyn Store, digest: &str) -> Result<()> {
     let stored = store.proposal(digest)?.ok_or_else(|| invalid(format!("unknown proposal {digest}")))?;
     if stored.status != ProposalStatus::Pending {
         return Err(invalid(format!("proposal {digest} is {:?}, not pending", stored.status)));

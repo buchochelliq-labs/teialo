@@ -17,6 +17,7 @@ move onto Teialo later.
 | MCP server and plugin name | `onto` | `teialo` | The new name. Claude Code's tool prefix follows: `mcp__teialo__…`. | #3 |
 | Agent instruction markers | `<!-- onto:begin -->` / `<!-- onto:end -->` in `AGENTS.md` and `CLAUDE.md` | `<!-- teialo:begin -->` / `<!-- teialo:end -->` | The new name. | #3 |
 | Generated wiki pages | `generated_by: "onto wiki build"` | `generated_by: "teialo wiki build"` | The new name. A `wiki` source skips pages from either, so ODS's generated wiki is never read back as evidence. | #3 |
+| Storage | `Store`, a concrete SQLite type | `Store`, a trait, with `SqliteStore` (feature `sqlite`, on by default) and `MemoryStore`. `Workspace::open_store` returns `Box<dyn Store>`, functions take `&dyn Store`, and `StoreError::Sqlite` is now `StoreError::Backend`. The database file is unchanged. | Open backends, and use in-process without files. | #4 |
 | `teialo-ods` | part of the core workspace | still in the workspace, to be removed | Kept for now so the imported tests keep passing; leaves the core in #6. | #6 |
 
 ## Kept on purpose

@@ -27,6 +27,6 @@ pub mod session;
 pub mod stats;
 pub mod transcript;
 
-pub use fixture::Fixture;
+pub use fixture::{Backend, Fixture};
 pub use session::Session;
 pub use transcript::{Event, Transcript, replay};

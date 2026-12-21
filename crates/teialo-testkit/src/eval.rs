@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent::{EpisodeStats, ModelConfig, Reply, ScriptedHuman, TokenUsage, chat, complete, is_budget_exhausted, run_episode};
-use crate::fixture::{Fixture, fixture_not_built, ods_available, ods_binary, repo_root};
+use crate::fixture::{Backend, Fixture, fixture_not_built, ods_available, ods_binary, repo_root};
 use crate::human::{Human, PersonHistory, Persona, SimulatedHuman};
 use crate::invariants;
 use crate::session::Session;
@@ -671,7 +671,8 @@ pub async fn run_task(task: &Task, condition: Condition, run: usize, cast: Cast<
         result.skipped = Some(reason);
         return Ok(result);
     }
-    let fixture = Fixture::with_overlay(&task.fixture, task.overlay_dir().as_deref())?;
+    // On disk: Claude Code reaches the store through its own `teialo mcp` process.
+    let fixture = Fixture::with_backend(&task.fixture, task.overlay_dir().as_deref(), Backend::Sqlite)?;
     let before = fixture.repository_files()?;
     let first = Script { prompt: &task.prompt, replies: &task.replies, persona: task.persona.as_ref() };
     let (episode, mut transcript, person, context) = converse(&fixture, condition, cast, task.max_turns, first).await?;

@@ -211,7 +211,7 @@ impl Renderer<'_> {
 }
 
 /// Render the digest for `workspace` from `store`.
-pub fn render(workspace: &Workspace, store: &Store, options: &DigestOptions) -> Result<String> {
+pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions) -> Result<String> {
     if options.style == DigestStyle::Index {
         return render_index(workspace, store, options);
     }
@@ -430,7 +430,7 @@ fn index_text(
 }
 
 /// The index style: see the module documentation.
-fn render_index(workspace: &Workspace, store: &Store, options: &DigestOptions) -> Result<String> {
+fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOptions) -> Result<String> {
     let team = crate::compact::team_sources(workspace, store)?;
     let schema = workspace.schema(store)?;
     let now = crate::now_rfc3339();

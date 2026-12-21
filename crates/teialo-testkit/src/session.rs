@@ -8,9 +8,10 @@ use rmcp::transport::TokioChildProcess;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
 use teialo_mcp::OntologyServer;
-use teialo_workspace::{Workspace, proposals};
+use teialo_store::MemoryStore;
+use teialo_workspace::proposals;
 
-use crate::fixture::Fixture;
+use crate::fixture::{self, Fixture};
 use crate::transcript::{Event, Transcript};
 
 /// Which tools the agent may see, by name prefix (e.g. `ontology_`, `ods_`).
@@ -27,6 +28,7 @@ pub struct Session {
     output_schemas: BTreeMap<String, Value>,
     visible: Visibility,
     root: PathBuf,
+    memory: Option<MemoryStore>,
     pub transcript: Transcript,
 }
 
@@ -48,6 +50,7 @@ impl Session {
             output_schemas: BTreeMap::new(),
             visible: None,
             root: fixture.root.clone(),
+            memory: fixture.memory.clone(),
             transcript: Transcript::default(),
         };
         session.add(client).await?;
@@ -154,7 +157,7 @@ impl Session {
 
     /// The person accepts a proposal through the CLI path, outside MCP.
     pub fn human_accepts(&mut self, digest: &str, by: &str) -> Result<String> {
-        let workspace = Workspace::load(&self.root)?;
+        let workspace = fixture::load(&self.root, self.memory.clone())?;
         let mut store = workspace.open_store()?;
         let path = proposals::accept(&workspace, &mut store, digest, by)?;
         self.transcript.events.push(Event::HumanAction { action: "accept".into(), detail: json!({ "digest": digest, "by": by }) });

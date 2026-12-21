@@ -1,6 +1,6 @@
 [package]
 name = "teialo-store"
-description = "SQLite store with lexical search and bounded traversal for ontology records"
+description = "Storage interface for ontology records, with in-memory and SQLite backends"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,10 +8,18 @@ rust-version.workspace = true
 publish = true
 license.workspace = true
 
+[features]
+default = ["sqlite"]
+# The SQLite backend (bundles SQLite's C code).
+sqlite = ["dep:rusqlite"]
+# The checks every backend must pass, for a backend's own tests.
+conformance = []
+
 [dependencies]
 teialo-core.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true

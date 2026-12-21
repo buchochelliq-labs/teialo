@@ -15,7 +15,7 @@ use crate::workspace::{Result, Workspace};
 /// Ids of the sources whose facts are the team's own: every source except
 /// OpenDataSuite, whose facts agents can read through ODS itself, and wikis,
 /// whose articles are background.
-pub fn team_sources(workspace: &Workspace, store: &Store) -> Result<BTreeSet<String>> {
+pub fn team_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
     Ok(store
         .sources()?
         .into_iter()
@@ -26,7 +26,7 @@ pub fn team_sources(workspace: &Workspace, store: &Store) -> Result<BTreeSet<Str
 
 /// Ids of the sources shown to agents by default: the team's, and wiki
 /// background (labelled as such by every article's `background` fact).
-pub fn shown_sources(workspace: &Workspace, store: &Store) -> Result<BTreeSet<String>> {
+pub fn shown_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
     let mut shown = team_sources(workspace, store)?;
     shown.extend(workspace.wiki_sources());
     Ok(shown)
