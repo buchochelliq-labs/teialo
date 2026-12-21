@@ -118,7 +118,6 @@ jobs:
       - name: Start local model server
         if: inputs.provider == 'local'
         env:
-          GH_TOKEN: ${{ github.token }}
           LOCAL_MODEL: ${{ inputs.model || 'bartowski/Qwen2.5-7B-Instruct-GGUF/Qwen2.5-7B-Instruct-Q4_K_M.gguf' }}
         run: |
           MODEL_REPO="${LOCAL_MODEL%/*}"

@@ -51,8 +51,6 @@ jobs:
           fi
 
       - name: Install llama.cpp server
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           server=$(scripts/install-llama-server.sh ~/llama)
           echo "LLAMA_SERVER=$server" >> "$GITHUB_ENV"
