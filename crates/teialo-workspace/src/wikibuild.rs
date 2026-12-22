@@ -22,6 +22,7 @@ use teialo_store::{ProposalStatus, Store};
 
 use crate::compact::{instruction_marker, predicate};
 use crate::issues::{self, Scope};
+use crate::kinds::SourceRole;
 use crate::proposals;
 use crate::wiki;
 use crate::workspace::{Result, Workspace, WorkspaceError};
@@ -212,7 +213,7 @@ pub fn build(workspace: &Workspace, store: &dyn Store) -> Result<BTreeMap<String
     let schema = workspace.schema(store)?;
     let now = crate::now_rfc3339();
     let resolver = workspace.resolver(Some(now.clone()));
-    let wikis = workspace.wiki_sources();
+    let wikis = workspace.sources_with_role(SourceRole::Background);
     let resolve = |id: &str| -> Result<EntityView> {
         let mut records = store.records_about(id)?;
         records.extend(proposals::pending_records(store, id)?);

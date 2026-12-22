@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Edge, Store};
-use teialo_workspace::{Workspace, compact, issues};
+use teialo_workspace::{SourceRole, Workspace, compact, issues};
 
 pub const DEFAULT_HOPS: u8 = 4;
 pub const MAX_HOPS: u8 = 6;
@@ -131,7 +131,7 @@ pub fn find(
         return Ok(response(true, vec![Path { hops: 0, steps: Vec::new() }], Some("from and to are the same entity".into()), Vec::new()));
     }
 
-    let skipped: BTreeSet<String> = workspace.wiki_sources();
+    let skipped: BTreeSet<String> = workspace.sources_with_role(SourceRole::Background);
     let mut asserted: HashMap<String, Current> = HashMap::new();
     let mut holds = |edge: &Edge| -> Result<bool, String> {
         if !asserted.contains_key(&edge.subject) {
@@ -224,8 +224,7 @@ pub fn find(
         }
     }
 
-    let ods: BTreeSet<String> =
-        workspace.config.sources.iter().filter(|s| matches!(s.kind, teialo_workspace::SourceKind::Ods { .. })).map(|s| s.id.clone()).collect();
+    let ods = workspace.sources_with_role(SourceRole::Structure);
     let mut uses_ods = false;
     let mut disputed_any = false;
     let paths: Vec<Path> = paths

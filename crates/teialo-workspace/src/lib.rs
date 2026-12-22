@@ -7,6 +7,7 @@ pub mod config;
 pub mod digest;
 pub mod git;
 pub mod issues;
+pub mod kinds;
 pub mod local;
 pub mod lock;
 pub mod pack;
@@ -15,5 +16,6 @@ pub mod wiki;
 pub mod wikibuild;
 pub mod workspace;
 
-pub use config::{Config, SourceConfig, SourceKind};
+pub use config::{Config, SourceConfig};
+pub use kinds::{SourceKind, SourceKinds, SourceRole};
 pub use workspace::{SyncOptions, SyncOutcome, SyncReport, Workspace, WorkspaceError, now_rfc3339};

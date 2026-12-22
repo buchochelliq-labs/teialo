@@ -9,32 +9,28 @@ use std::collections::BTreeSet;
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::Store;
 
-use crate::config::SourceKind;
+use crate::kinds::SourceRole;
 use crate::workspace::{Result, Workspace};
 
 /// Ids of the sources whose facts are the team's own: every source except
-/// OpenDataSuite, whose facts agents can read through ODS itself, and wikis,
-/// whose articles are background.
+/// those of structure another tool serves (OpenDataSuite) and of background
+/// (wikis). See [`SourceRole`].
 pub fn team_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
-    Ok(store
-        .sources()?
-        .into_iter()
-        .filter(|s| !matches!(workspace.source_config(&s.source_id).map(|c| &c.kind), Some(SourceKind::Ods { .. } | SourceKind::Wiki { .. })))
-        .map(|s| s.source_id)
-        .collect())
+    Ok(store.sources()?.into_iter().filter(|s| matches!(workspace.source_role(&s.source_id), None | Some(SourceRole::Team))).map(|s| s.source_id).collect())
 }
 
 /// Ids of the sources shown to agents by default: the team's, and wiki
 /// background (labelled as such by every article's `background` fact).
 pub fn shown_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
     let mut shown = team_sources(workspace, store)?;
-    shown.extend(workspace.wiki_sources());
+    shown.extend(workspace.sources_with_role(SourceRole::Background));
     Ok(shown)
 }
 
-/// Whether the workspace reads a dbt project through OpenDataSuite.
-pub fn has_ods_source(workspace: &Workspace) -> bool {
-    workspace.config.sources.iter().any(|s| matches!(s.kind, SourceKind::Ods { .. }))
+/// Whether the workspace has a source of structure that another tool serves in
+/// full, such as a dbt project through OpenDataSuite.
+pub fn has_structure_source(workspace: &Workspace) -> bool {
+    !workspace.sources_with_role(SourceRole::Structure).is_empty()
 }
 
 /// A predicate as people read it: reserved `onto:` predicates without the prefix.

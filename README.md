@@ -95,7 +95,8 @@ That repository is not changed: Teialo copies the implementation and diverges
 only where the architecture above requires it. OpenDataSuite adopts Teialo
 later, on its own schedule. Each divergence is recorded in
 [docs/DIVERGENCE.md](docs/DIVERGENCE.md); how to install and use Teialo today
-is in [docs/USAGE.md](docs/USAGE.md).
+is in [docs/USAGE.md](docs/USAGE.md), and how to add a source in
+[docs/PLUGINS.md](docs/PLUGINS.md).
 
 | # | Issue |
 |---|---|
