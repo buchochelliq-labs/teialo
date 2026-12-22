@@ -16,6 +16,8 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+intuituive.workspace = true
+rich.workspace = true
 teialo-core.workspace = true
 teialo-mcp.workspace = true
 teialo-store.workspace = true

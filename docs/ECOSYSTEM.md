@@ -69,7 +69,8 @@ agreed grain, owners and standards. See
 [the draft ADR](proposals/ods-adr-semantic-context.md). It needs an ODS issue
 and ADR before any work in that repository.
 
-**Shared presentation.** Both CLIs render with rs-rich and offer `--json`.
+**Shared presentation.** Both CLIs render with rs-rich and offer `--json`
+(in `teialo`, for `show` and `neighbors` so far: #13).
 
 ## Other projects
 

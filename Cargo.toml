@@ -26,6 +26,9 @@ clap = { version = "4.6", features = ["derive"] }
 jsonschema = { version = "0.60", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.8", features = ["server", "client", "macros", "transport-io", "transport-child-process", "schemars"] }
+# Presentation of the `teialo` command only (crates/teialo-cli).
+rich = { package = "rs-rich", version = "0.1.1", default-features = false }
+intuituive = { package = "rs-rich-intuituive", version = "0.1.1", default-features = false }
 rusqlite = { version = "0.41", features = ["bundled"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
