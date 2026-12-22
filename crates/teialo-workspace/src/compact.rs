@@ -13,7 +13,7 @@ use crate::kinds::SourceRole;
 use crate::workspace::{Result, Workspace};
 
 /// Ids of the sources whose facts are the team's own: every source except
-/// those of structure another tool serves (OpenDataSuite) and of background
+/// those of structure another tool serves (a dbt project's columns) and of background
 /// (wikis). See [`SourceRole`].
 pub fn team_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
     Ok(store.sources()?.into_iter().filter(|s| matches!(workspace.source_role(&s.source_id), None | Some(SourceRole::Team))).map(|s| s.source_id).collect())
@@ -28,7 +28,7 @@ pub fn shown_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSe
 }
 
 /// Whether the workspace has a source of structure that another tool serves in
-/// full, such as a dbt project through OpenDataSuite.
+/// full.
 pub fn has_structure_source(workspace: &Workspace) -> bool {
     !workspace.sources_with_role(SourceRole::Structure).is_empty()
 }

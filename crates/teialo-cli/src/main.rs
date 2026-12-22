@@ -32,6 +32,10 @@ enum Command {
         /// Also works in a repository that already has teialo.toml.
         #[arg(long, value_delimiter = ',')]
         agents: Vec<agents::Agent>,
+        /// Also give the agents another tool's MCP server, skill and
+        /// instructions, from this TOML file (repeatable; see docs/PLUGINS.md).
+        #[arg(long = "extension", value_name = "FILE", requires = "agents")]
+        extensions: Vec<PathBuf>,
     },
     /// Fetch every configured source into the local store.
     Sync {
@@ -152,7 +156,9 @@ fn reviewer(by: Option<String>) -> Result<String> {
     }
 }
 
-fn init(root: &std::path::Path, central: Option<String>, central_path: String, agents: Vec<agents::Agent>) -> Result<()> {
+fn init(root: &std::path::Path, central: Option<String>, central_path: String, agents: Vec<agents::Agent>, extensions: Vec<PathBuf>) -> Result<()> {
+    // Read before anything is written, so a mistake leaves nothing half done.
+    let extensions = extensions.iter().map(|path| agents::Extension::read(path)).collect::<Result<Vec<_>>>()?;
     let config = root.join("teialo.toml");
     if config.exists() {
         if agents.is_empty() {
@@ -175,7 +181,7 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
             }
         };
         teialo_workspace::local::ignore_state_dir(root)?;
-        return connect_agents(root, &agents, &digest);
+        return connect_agents(root, &agents, &digest, &extensions);
     }
     let mut text = String::from("[resolution]\nmode = \"priority\"\n");
     if let Some(url) = central {
@@ -197,7 +203,7 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
         if ignored { " Added .teialo/ to .gitignore." } else { "" }
     );
     println!("Each person runs `teialo sync` on their own machine; synced facts stay in .teialo/ and are never committed.");
-    connect_agents(root, &agents, agents::DIGEST_PATH)
+    connect_agents(root, &agents, agents::DIGEST_PATH, &extensions)
 }
 
 /// The `[context]` section: `teialo sync` keeps each person's digest fresh.
@@ -208,9 +214,9 @@ fn context_section() -> String {
     )
 }
 
-fn connect_agents(root: &std::path::Path, agents: &[agents::Agent], digest: &str) -> Result<()> {
+fn connect_agents(root: &std::path::Path, agents: &[agents::Agent], digest: &str, extensions: &[agents::Extension]) -> Result<()> {
     for agent in agents {
-        let written = agents::setup(root, *agent, digest)?;
+        let written = agents::setup(root, *agent, digest, extensions)?;
         println!("Connected {agent:?}: {}. Commit them.", written.join(", "));
     }
     if !agents.is_empty() {
@@ -225,8 +231,8 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
 }
 
 async fn run(cli: Cli) -> Result<ExitCode> {
-    if let Command::Init { central, central_path, agents } = cli.command {
-        init(&cli.root, central, central_path, agents)?;
+    if let Command::Init { central, central_path, agents, extensions } = cli.command {
+        init(&cli.root, central, central_path, agents, extensions)?;
         return Ok(ExitCode::SUCCESS);
     }
     let workspace = Workspace::load(&cli.root).context("loading workspace")?;

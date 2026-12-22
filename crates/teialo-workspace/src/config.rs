@@ -87,9 +87,9 @@ mod tests {
             path = ".ontology"
 
             [[source]]
-            id = "dbt"
+            id = "tables"
             layer = "repository"
-            kind = "ods"
+            kind = "from_a_plugin"
             target_dir = "target"
 
             [[source]]
@@ -107,7 +107,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.resolution.mode, ResolutionMode::Preserve);
-        assert_eq!(config.sources.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["git", "pack", "ods", "command", "wiki"]);
+        assert_eq!(config.sources.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["git", "pack", "from_a_plugin", "command", "wiki"]);
         assert_eq!(
             config.sources[0].settings,
             toml::toml! { url = "https://example.com/ontology.git"

@@ -9,7 +9,7 @@ move onto Teialo later.
 
 | Area | open-data-suite-ontology | Teialo | Why | Issue |
 |---|---|---|---|---|
-| Crates | `onto-core`, `onto-store`, `onto-workspace`, `onto-mcp`, `onto-testkit`, `onto-ods`, `onto-cli` | `teialo-core`, `teialo-store`, `teialo-workspace`, `teialo-mcp`, `teialo-testkit`, `teialo-ods`, `teialo` | The new name. Versions restart at 0.1.0. The `onto-*` crates on crates.io belong to ODS and are left as they are. | #3 |
+| Crates | `onto-core`, `onto-store`, `onto-workspace`, `onto-mcp`, `onto-testkit`, `onto-ods`, `onto-cli` | `teialo-core`, `teialo-store`, `teialo-workspace`, `teialo-mcp`, `teialo-testkit`, `teialo` | The new name. Versions restart at 0.1.0. The `onto-*` crates on crates.io belong to ODS and are left as they are. | #3 |
 | Command | `onto` | `teialo` | The new name. | #3 |
 | Config and lock | `onto.toml`, `onto.lock` | `teialo.toml`, `teialo.lock` | The new name. Reading the old names too is undecided; it would ease ODS's move. | #3 |
 | Machine-local state | `.onto/` | `.teialo/` | The new name. | #3 |
@@ -20,7 +20,8 @@ move onto Teialo later.
 | Storage | `Store`, a concrete SQLite type | `Store`, a trait, with `SqliteStore` (feature `sqlite`, on by default) and `MemoryStore`. `Workspace::open_store` returns `Box<dyn Store>`, functions take `&dyn Store`, and `StoreError::Sqlite` is now `StoreError::Backend`. The database file is unchanged. | Open backends, and use in-process without files. | #4 |
 | Source kinds | A closed enum, `SourceKind`, matched throughout | A registry, `SourceKinds`, of `SourceKind` implementations (`Workspace::load_with`). `SourceConfig` has `kind: String` and `settings`. `teialo.toml` is unchanged. | Sources can be added without changing Teialo. | #5 |
 | `command` output | JSON-lines records | The same, with an optional first line giving the protocol and snapshot version | A documented, versioned format for plugins in other languages. | #5 |
-| `teialo-ods` | part of the core workspace | still in the workspace, to be removed | Kept for now so the imported tests keep passing; leaves the core in #6. | #6 |
+| `onto-ods` | A crate in the core workspace, source kind `ods` | Not in Teialo. `examples/opendatasuite/ods_source.py` gives the same facts through a `command` source with `role = "structure"`. | The core does not depend on ODS; ODS provides the source when it adopts Teialo. | #6 |
+| Agent setup for ODS | `onto init --agents` adds ODS's MCP server in a dbt project; the grounding skill, the MCP server's texts and the Claude Code plugin name ODS | An extension file adds it (`--extension examples/opendatasuite/agents.toml`), with a skill of its own. The rest speaks of structure another tool serves. | The same setup for any tool. | #6 |
 
 ## Kept on purpose
 

@@ -50,10 +50,11 @@ const ODS_TOOLS: &[&str] = &[
 ];
 
 #[test]
-fn ods_tools_named_in_the_skill_exist_in_ods() {
-    let skill = std::fs::read_to_string(repo_root().join("skills/ontology-grounding/SKILL.md")).unwrap();
+fn ods_tools_named_in_its_skill_exist_in_ods() {
+    let skill = std::fs::read_to_string(repo_root().join("examples/opendatasuite/SKILL.md")).unwrap();
     let named: BTreeSet<&str> = skill.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.starts_with("ods_")).collect();
     assert!(!named.is_empty());
+    assert!(skill.starts_with("---\nname: opendatasuite\n"), "named as in agents.toml, which names its folder");
     for tool in named {
         assert!(ODS_TOOLS.contains(&tool), "SKILL.md names `{tool}`, which ODS v0.0.2 does not serve");
     }

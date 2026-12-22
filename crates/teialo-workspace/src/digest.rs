@@ -4,8 +4,8 @@
 //! facts most often needed in front of it: open known issues, concepts,
 //! standards and decisions, the team's facts about models, and open conflicts,
 //! each with its source and authority. Fixed known issues are left out unless
-//! asked for. Facts that only OpenDataSuite asserts are left out (agents read
-//! those through ODS); a conflict with them is kept. The digest has a size
+//! asked for. Facts that only a source of structure asserts are left out (agents read
+//! those through the tool that serves it); a conflict with them is kept. The digest has a size
 //! budget; what does not fit is counted, and the agent is pointed to the tools.
 //!
 //! The index style (#58) is a compressed map instead: each key entity on one
@@ -137,7 +137,7 @@ fn qualifiers(value: &Value) -> String {
 }
 
 struct Renderer<'a> {
-    /// Sources whose facts the digest shows: everything but ODS.
+    /// Sources whose facts the digest shows: everything but structure and background.
     team: &'a BTreeSet<String>,
 }
 
@@ -241,7 +241,7 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     let mut out = String::from(
         "# Team context\n\nThe team's agreed facts from the ontology, each with its source and authority \
          (reviewed and declared are agreed; observed is read from an artifact; inferred is a guess). \
-         Facts that only the dbt project shows are not repeated here: ask OpenDataSuite for structure. \
+         Structure that another tool serves (columns, keys) is not repeated here: ask that tool. \
          For anything missing, use the ontology tools.\n\nSources: ",
     );
     let listed: Vec<String> =

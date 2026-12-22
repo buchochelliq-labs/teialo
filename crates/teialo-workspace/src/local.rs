@@ -13,7 +13,7 @@
 //!
 //! [[source]]
 //! id = "dbt"
-//! command = ["/opt/ods/bin/ods"]
+//! command = ["/opt/catalog/bin/export", "--json"]
 //! target_dir = "../shop/target"
 //! ```
 

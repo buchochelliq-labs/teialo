@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "teialo",
   "version": "0.1.0",
-  "description": "Ground data-model design in your team's ontology: the teialo MCP server, OpenDataSuite's ods server, and the ontology-grounding and steno skills. Needs the teialo and ods executables on PATH and an teialo.toml in the project (teialo init).",
+  "description": "Ground data-model design in your team's ontology: the teialo MCP server, and the ontology-grounding and steno skills. Needs the teialo executable on PATH and a teialo.toml in the project (teialo init).",
   "author": {
     "name": "buchochelliq-labs"
   },
@@ -14,14 +14,6 @@
       "args": [
         "mcp",
         "--root",
-        "${CLAUDE_PROJECT_DIR}"
-      ]
-    },
-    "ods": {
-      "command": "ods",
-      "args": [
-        "mcp",
-        "--project-dir",
         "${CLAUDE_PROJECT_DIR}"
       ]
     }

@@ -39,6 +39,6 @@ ODS (`ods erd generate --json`) and uses ODS node ids as asset ids.
   for agreed facts; ids already shared.
 - Negative: a cross-repository dependency (`teialo-core`, `teialo-store`) pinned by
   release; both projects are 0.0.x.
-- Dependency direction stays acyclic per crate: the ontology's `teialo-ods` depends
-  on `ods-erd`; `ods-provider-ontology` depends on `teialo-core`/`teialo-store`; neither
+- Dependency direction stays acyclic per crate: the ontology does not depend
+  on ODS's crates; `ods-provider-ontology` depends on `teialo-core`/`teialo-store`; neither
   core depends on the other.

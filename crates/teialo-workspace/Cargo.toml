@@ -15,7 +15,6 @@ sqlite = ["teialo-store/sqlite"]
 
 [dependencies]
 teialo-core.workspace = true
-teialo-ods.workspace = true
 teialo-store.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -18,7 +18,6 @@ fn read(root: &Path, path: &str) -> String {
 fn init_connects_every_agent_and_sync_writes_the_digest() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    std::fs::write(root.join("dbt_project.yml"), "name: shop\n").unwrap();
     // An existing MCP config and agent notes are kept.
     std::fs::write(root.join(".mcp.json"), r#"{"mcpServers": {"github": {"command": "gh-mcp"}}}"#).unwrap();
     std::fs::write(root.join("AGENTS.md"), "# Agents\n\nRun the tests before pushing.\n").unwrap();
@@ -28,7 +27,6 @@ fn init_connects_every_agent_and_sync_writes_the_digest() {
     let mcp: serde_json::Value = serde_json::from_str(&read(root, ".mcp.json")).unwrap();
     assert_eq!(mcp["mcpServers"]["github"]["command"], "gh-mcp", "existing servers are kept");
     assert_eq!(mcp["mcpServers"]["teialo"]["args"], serde_json::json!(["mcp"]));
-    assert_eq!(mcp["mcpServers"]["ods"]["args"], serde_json::json!(["mcp"]), "a dbt project gets ods too");
     assert!(read(root, ".claude/skills/ontology-grounding/SKILL.md").starts_with("---\nname: ontology-grounding"));
     assert!(read(root, "CLAUDE.md").contains("@.teialo/context.md"));
     let vscode: serde_json::Value = serde_json::from_str(&read(root, ".vscode/mcp.json")).unwrap();
@@ -36,7 +34,7 @@ fn init_connects_every_agent_and_sync_writes_the_digest() {
     assert!(read(root, ".github/agents/ontology-modelling.agent.md").contains("ontology-grounding"));
     assert!(read(root, ".github/copilot-instructions.md").contains(".teialo/context.md"));
     let agents = read(root, "AGENTS.md");
-    assert!(agents.starts_with("# Agents\n\nRun the tests before pushing.") && agents.contains("`teialo mcp` and `ods mcp`"), "{agents}");
+    assert!(agents.starts_with("# Agents\n\nRun the tests before pushing.") && agents.contains("MCP servers (stdio): `teialo mcp`."), "{agents}");
     assert!(read(root, "teialo.toml").contains("[context]\npath = \".teialo/context.md\""));
 
     // Re-running replaces teialo's sections instead of adding more.
@@ -55,6 +53,70 @@ fn init_connects_every_agent_and_sync_writes_the_digest() {
     assert!(synced.contains("wrote   digest"), "{synced}");
     assert!(read(root, ".teialo/context.md").contains("Someone with a paid order."));
     assert!(read(root, ".gitignore").contains(".teialo/"), "the digest is per person and never committed");
+}
+
+/// The extension point, with OpenDataSuite's real extension (#6).
+#[test]
+fn an_extension_adds_its_server_skill_and_instructions() {
+    let extension = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/opendatasuite/agents.toml");
+    if !extension.exists() {
+        // Built from the published package, which has no examples.
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    teialo(root, &["init", "--agents", "claude-code,copilot,generic", "--extension", extension.to_str().unwrap()]);
+
+    let check = || {
+        let mcp: serde_json::Value = serde_json::from_str(&read(root, ".mcp.json")).unwrap();
+        assert_eq!(mcp["mcpServers"]["teialo"]["command"], "teialo");
+        assert_eq!(mcp["mcpServers"]["ods"], serde_json::json!({ "command": "ods", "args": ["mcp"] }));
+        let vscode: serde_json::Value = serde_json::from_str(&read(root, ".vscode/mcp.json")).unwrap();
+        assert_eq!(vscode["servers"]["ods"]["type"], "stdio");
+        assert!(read(root, ".github/agents/ontology-modelling.agent.md").contains("tools: ['teialo/*', 'ods/*']"));
+        for dir in [".claude", ".github"] {
+            assert!(read(root, &format!("{dir}/skills/opendatasuite/SKILL.md")).contains("ods_describe_entity"));
+        }
+        for file in ["CLAUDE.md", ".github/copilot-instructions.md", "AGENTS.md"] {
+            let text = read(root, file);
+            assert_eq!(text.matches("## dbt project structure").count(), 1, "{file}: {text}");
+            assert_eq!(text.matches("## Team ontology").count(), 1, "{file}: {text}");
+        }
+    };
+    check();
+    // Run again, with the extension or without, nothing is doubled or lost.
+    teialo(root, &["init", "--agents", "claude-code,copilot,generic", "--extension", extension.to_str().unwrap()]);
+    check();
+    teialo(root, &["init", "--agents", "claude-code,copilot,generic"]);
+    check();
+}
+
+#[test]
+fn a_bad_extension_is_refused_before_anything_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    let file = dir.path().join("extension.toml");
+    for (text, message) in [
+        ("name = \"../up\"\ninstructions = \"\"", "must be lowercase"),
+        ("name = \"steno\"\ninstructions = \"\"", "cannot replace"),
+        ("name = \"x\"\ninstructions = \"\"\n[mcp_servers.teialo]\ncommand = \"other\"", "cannot replace"),
+        ("name = \"x\"\ninstructions = \"<!-- teialo:end -->\"", "section markers"),
+        ("name = \"x\"\ninstructions = \"\"\nskill = \"missing.md\"", "missing.md"),
+        ("name = \"x\"\ninstructions = \"\"\nhooks = 1", "hooks"),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_teialo"))
+            .arg("--root")
+            .arg(&root)
+            .args(["init", "--agents", "claude-code", "--extension"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains(message), "{text}: {error}");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0, "{text}");
+    }
 }
 
 /// Codex review: a `[context]` table spelled differently is still the table.

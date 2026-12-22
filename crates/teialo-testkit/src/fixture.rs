@@ -129,6 +129,7 @@ impl Fixture {
         let config = root.join("teialo.toml");
         let text = std::fs::read_to_string(&config)?
             .replace("REPLACED_BY_TESTKIT", &central.to_string_lossy())
+            .replace("\"ODS_SOURCE\"", &serde_json::to_string(&repo_root().join("examples/opendatasuite/ods_source.py"))?)
             .replace("\"ODS_BIN\"", &serde_json::to_string(&ods_binary())?);
         std::fs::write(&config, text)?;
 
