@@ -8,6 +8,11 @@ rust-version.workspace = true
 publish = true
 license.workspace = true
 
+[features]
+default = ["sqlite"]
+# Keep a workspace's records in SQLite; without it, a host gives its own store.
+sqlite = ["teialo-workspace/sqlite"]
+
 [dependencies]
 anyhow.workspace = true
 teialo-core.workspace = true

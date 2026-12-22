@@ -18,7 +18,7 @@ jsonschema.workspace = true
 teialo-core.workspace = true
 teialo-mcp.workspace = true
 teialo-store.workspace = true
-teialo-workspace.workspace = true
+teialo-workspace = { workspace = true, features = ["sqlite"] }
 reqwest = { workspace = true, optional = true }
 rmcp.workspace = true
 serde.workspace = true

@@ -56,4 +56,11 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       # Tier 1 (scripted scenarios, replay, asset checks) and the model loop
       # against a fake endpoint. The real-model episode skips without TEIALO_LLM_BASE_URL.
+      # Fixtures keep their records in memory, then in SQLite.
       - run: cargo test --workspace --all-features
+      - run: cargo test -p teialo-testkit --all-features
+        env:
+          TEIALO_TEST_STORE: sqlite
+      # A host can embed the workspace and the MCP server without SQLite.
+      - run: cargo clippy -p teialo-store -p teialo-workspace -p teialo-mcp --no-default-features --all-targets
+      - run: "! cargo tree -p teialo-mcp --no-default-features -e normal | grep sqlite"

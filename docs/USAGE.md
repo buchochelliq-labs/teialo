@@ -143,7 +143,7 @@ fact, edit the source it cites.
 | Path | What |
 |---|---|
 | `crates/teialo-core` | Claims, provenance, authority, layers, the `Source` trait, conflict resolution |
-| `crates/teialo-store` | SQLite store: generations per source, FTS5 search, bounded traversal, proposals |
+| `crates/teialo-store` | The `Store` interface (generations per source, search, bounded traversal, proposals), its in-memory and SQLite backends, and the conformance suite for backends |
 | `crates/teialo-workspace` | `teialo.toml`, pack format, git/pack/wiki/command sources, `teialo.lock`, sync, proposal review |
 | `crates/teialo-ods` | OpenDataSuite as a source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `crates/teialo-mcp` | MCP server (`rmcp`, stdio) |
@@ -158,6 +158,8 @@ fact, edit the source it cites.
 
 ```sh
 cargo test --workspace --all-features
+# Fixtures keep their records in memory; to run on SQLite instead:
+TEIALO_TEST_STORE=sqlite cargo test --workspace --all-features
 ```
 
 Three tiers share one session and transcript format:

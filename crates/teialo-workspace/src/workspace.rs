@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Serialize;
 use teialo_core::{Layer, Record, ResolutionMode, Resolver, Schema, Source, vocab};
@@ -40,7 +41,12 @@ pub struct Workspace {
     pub disabled: Vec<String>,
     /// Sources whose command was set in `.teialo/local.toml`.
     own_commands: Vec<String>,
+    /// Opens the store; `None` for the default, a file in the state directory.
+    store_opener: Option<StoreOpener>,
 }
+
+/// Opens a workspace's store; see [`Workspace::with_store_opener`].
+type StoreOpener = Arc<dyn Fn() -> std::result::Result<Box<dyn Store>, StoreError> + Send + Sync>;
 
 #[derive(Clone, Debug, Default)]
 pub struct SyncOptions {
@@ -76,10 +82,10 @@ impl Workspace {
         let path = root.join(CONFIG_FILE);
         let text = std::fs::read_to_string(&path).map_err(|e| WorkspaceError::Config(format!("cannot read {}: {e}", path.display())))?;
         let shared: Config = toml::from_str(&text).map_err(|e| WorkspaceError::Config(format!("{}: {e}", path.display())))?;
-        Self { root: root.clone(), config: shared.clone(), disabled: Vec::new(), own_commands: Vec::new() }.validate()?;
+        Self { root: root.clone(), config: shared.clone(), disabled: Vec::new(), own_commands: Vec::new(), store_opener: None }.validate()?;
         let mut config = shared;
         let applied = LocalConfig::read(&root)?.apply(&mut config)?;
-        let workspace = Self { root, config, disabled: applied.disabled, own_commands: applied.own_commands };
+        let workspace = Self { root, config, disabled: applied.disabled, own_commands: applied.own_commands, store_opener: None };
         workspace.validate()?;
         Ok(workspace)
     }
@@ -106,9 +112,31 @@ impl Workspace {
         self.root.join(STATE_DIR)
     }
 
-    pub fn open_store(&self) -> Result<Store> {
+    /// Keep records in another backend. `open` is called for every
+    /// [`Workspace::open_store`], and each store it returns must hold the same
+    /// records, e.g. clones of one [`teialo_store::MemoryStore`].
+    pub fn with_store_opener(mut self, open: impl Fn() -> std::result::Result<Box<dyn Store>, StoreError> + Send + Sync + 'static) -> Self {
+        self.store_opener = Some(Arc::new(open));
+        self
+    }
+
+    /// The workspace's store: by default SQLite, in `.teialo/store.db`.
+    pub fn open_store(&self) -> Result<Box<dyn Store>> {
+        match &self.store_opener {
+            Some(open) => Ok(open()?),
+            None => self.open_default_store(),
+        }
+    }
+
+    #[cfg(feature = "sqlite")]
+    fn open_default_store(&self) -> Result<Box<dyn Store>> {
         std::fs::create_dir_all(self.state_dir())?;
-        Ok(Store::open(&self.state_dir().join("store.db"))?)
+        Ok(Box::new(teialo_store::SqliteStore::open(&self.state_dir().join("store.db"))?))
+    }
+
+    #[cfg(not(feature = "sqlite"))]
+    fn open_default_store(&self) -> Result<Box<dyn Store>> {
+        Err(WorkspaceError::Config("built without the `sqlite` feature: give the workspace a store with `with_store_opener`".into()))
     }
 
     pub fn source_config(&self, id: &str) -> Option<&SourceConfig> {
@@ -123,7 +151,7 @@ impl Workspace {
         self.config.resolution.mode
     }
 
-    pub fn schema(&self, store: &Store) -> Result<Schema> {
+    pub fn schema(&self, store: &dyn Store) -> Result<Schema> {
         let records: Vec<Record> = store.records_with_predicate(vocab::CARDINALITY)?;
         Ok(Schema::resolve(&records, &self.resolver(None)))
     }
@@ -188,7 +216,7 @@ impl Workspace {
         self.config.sources.iter().filter(|s| matches!(s.kind, SourceKind::Wiki { .. })).map(|s| s.id.clone()).collect()
     }
 
-    fn build(&self, store: &Store, source: &SourceConfig, lock: Option<&Lock>, locked: bool) -> Result<Box<dyn Source>> {
+    fn build(&self, store: &dyn Store, source: &SourceConfig, lock: Option<&Lock>, locked: bool) -> Result<Box<dyn Source>> {
         Ok(match &source.kind {
             SourceKind::Pack { path } => Box::new(PackSource::new(&source.id, source.layer, self.root.join(path))),
             SourceKind::Git { url, rev, path } => {
@@ -229,7 +257,7 @@ impl Workspace {
 
     /// Sync configured sources into `store`. A failing source keeps its previous
     /// generation and is reported; other sources continue.
-    pub fn sync(&self, store: &mut Store, options: &SyncOptions) -> Result<Vec<SyncReport>> {
+    pub fn sync(&self, store: &mut dyn Store, options: &SyncOptions) -> Result<Vec<SyncReport>> {
         let lock = Lock::read(&self.root)?;
         let mut new_lock = Lock { version: 1, sources: Vec::new() };
         let mut reports = Vec::new();
@@ -285,7 +313,7 @@ impl Workspace {
         Ok(reports)
     }
 
-    fn sync_one(&self, store: &mut Store, config: &SourceConfig, lock: Option<&Lock>, locked: bool) -> Result<(Option<String>, usize)> {
+    fn sync_one(&self, store: &mut dyn Store, config: &SourceConfig, lock: Option<&Lock>, locked: bool) -> Result<(Option<String>, usize)> {
         self.check_trust(config)?;
         let source = self.build(store, config, lock, locked)?;
         let retrieved_at = now_rfc3339();

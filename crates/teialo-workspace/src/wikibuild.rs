@@ -208,7 +208,7 @@ fn front_matter(title: &str, id: Option<&str>, types: &[&str]) -> String {
 }
 
 /// Every page of the wiki: path relative to the wiki root → contents.
-pub fn build(workspace: &Workspace, store: &Store) -> Result<BTreeMap<String, String>> {
+pub fn build(workspace: &Workspace, store: &dyn Store) -> Result<BTreeMap<String, String>> {
     let schema = workspace.schema(store)?;
     let now = crate::now_rfc3339();
     let resolver = workspace.resolver(Some(now.clone()));
@@ -288,7 +288,7 @@ fn disagreement(pages: &Pages, name: &str, conflict: &teialo_core::Conflict, pat
 #[allow(clippy::too_many_arguments)]
 fn entity_page(
     workspace: &Workspace,
-    store: &Store,
+    store: &dyn Store,
     pages: &Pages,
     wikis: &BTreeSet<String>,
     section: Section,
@@ -441,7 +441,7 @@ fn entity_page(
     Ok(out.trim_end().to_string() + "\n")
 }
 
-fn home(store: &Store, pages: &Pages, views: &BTreeMap<String, (Section, EntityView)>, unresolved: &[String]) -> Result<String> {
+fn home(store: &dyn Store, pages: &Pages, views: &BTreeMap<String, (Section, EntityView)>, unresolved: &[String]) -> Result<String> {
     let from = "README.md";
     let mut out = front_matter("Team ontology", None, &[]);
     out.push_str(&format!("# Team ontology\n\n{BANNER}\n\n## Sections\n\n"));

@@ -302,7 +302,7 @@ pub async fn run_episode(
             Reply::AcceptLastProposal { by, then } => {
                 let accepted = match last_proposal(transcript) {
                     Some(digest) => {
-                        let workspace = teialo_workspace::Workspace::load(&fixture.root)?;
+                        let workspace = fixture.workspace()?;
                         let mut store = workspace.open_store()?;
                         teialo_workspace::proposals::accept(&workspace, &mut store, &digest, &by)?;
                         transcript.events.push(Event::HumanAction { action: "accept".into(), detail: json!({ "digest": digest, "by": by }) });
