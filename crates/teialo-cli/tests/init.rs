@@ -1,6 +1,8 @@
 //! `teialo init --agents`: one command connects coding agents, and `teialo sync`
 //! keeps each person's digest fresh.
 
+#![cfg(feature = "cli")]
+
 use std::path::Path;
 use std::process::Command;
 

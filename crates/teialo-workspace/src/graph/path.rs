@@ -15,11 +15,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
+use super::Result;
+use crate::{SourceRole, Workspace, compact, issues};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Edge, Store};
-use teialo_workspace::{SourceRole, Workspace, compact, issues};
 
 pub const DEFAULT_HOPS: u8 = 4;
 pub const MAX_HOPS: u8 = 6;
@@ -29,7 +30,7 @@ const MAX_PATHS: usize = 3;
 /// cannot make one call unbounded. Reaching it is reported.
 const MAX_EXPANDED: usize = 5_000;
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 pub struct PathRequest {
     /// Where the path starts: a concept id or dbt node id.
     pub from: String,
@@ -97,21 +98,14 @@ fn current(view: &EntityView) -> Current {
 }
 
 /// Find the shortest paths from `req.from` to `req.to`.
-pub fn find(
-    workspace: &Workspace,
-    store: &dyn Store,
-    req: &PathRequest,
-    resolve: &dyn Fn(&str) -> Result<EntityView, String>,
-    notice: &str,
-) -> Result<PathResponse, String> {
-    let err = |e: teialo_store::StoreError| e.to_string();
+pub fn find(workspace: &Workspace, store: &dyn Store, req: &PathRequest, resolve: &dyn Fn(&str) -> Result<EntityView>, notice: &str) -> Result<PathResponse> {
     let max_hops = req.max_hops.unwrap_or(DEFAULT_HOPS).clamp(1, MAX_HOPS) as usize;
     let mut not_found = Vec::new();
     for id in [&req.from, &req.to] {
         // An entity named only as a relationship's target (a team an asset is
         // owned by) has no facts of its own, but a path can still reach it.
-        if !store.entity_exists(id).map_err(err)? && store.edges_of(id).map_err(err)?.is_empty() {
-            let close: Vec<String> = store.search(id, 3).map_err(err)?.into_iter().map(|h| h.id).collect();
+        if !store.entity_exists(id)? && store.edges_of(id)?.is_empty() {
+            let close: Vec<String> = store.search(id, 3)?.into_iter().map(|h| h.id).collect();
             not_found.push(if close.is_empty() { id.clone() } else { format!("{id} (closest: {})", close.join(", ")) });
         }
     }
@@ -133,7 +127,7 @@ pub fn find(
 
     let skipped: BTreeSet<String> = workspace.sources_with_role(SourceRole::Background);
     let mut asserted: HashMap<String, Current> = HashMap::new();
-    let mut holds = |edge: &Edge| -> Result<bool, String> {
+    let mut holds = |edge: &Edge| -> Result<bool> {
         if !asserted.contains_key(&edge.subject) {
             asserted.insert(edge.subject.clone(), current(&resolve(&edge.subject)?));
         }
@@ -157,7 +151,7 @@ pub fn find(
             break;
         }
         expanded += 1;
-        for edge in store.edges_of(&node).map_err(err)? {
+        for edge in store.edges_of(&node)? {
             if edge.predicate == vocab::TYPE
                 || edge.predicate == issues::AFFECTS
                 || edge.sources.iter().all(|p| skipped.contains(&p.source_id))

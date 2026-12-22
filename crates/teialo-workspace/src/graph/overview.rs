@@ -8,11 +8,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::Result;
+use crate::{Workspace, compact, now_rfc3339};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use teialo_core::{ConflictStatus, EntityView, Object, vocab};
 use teialo_store::Store;
-use teialo_workspace::{Workspace, compact, now_rfc3339};
 
 pub const OVERVIEW_CHARS: u32 = 8_000;
 pub const MAX_OVERVIEW_CHARS: u32 = 20_000;
@@ -33,7 +34,7 @@ const TEXT: &str = "text";
 const UNRESOLVED: &str = "unresolved";
 const UNTYPED: &str = "untyped";
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 pub struct OverviewRequest {
     /// Character budget for the answer (default 8000, at most 20000).
     #[serde(default)]
@@ -70,10 +71,6 @@ pub struct OverviewResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omitted: Option<String>,
     pub notice: String,
-}
-
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
 }
 
 fn clip(text: &str, n: usize) -> String {
@@ -126,9 +123,9 @@ struct Standard {
     definition: Option<String>,
 }
 
-pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: OverviewRequest) -> Result<OverviewResponse, String> {
+pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: OverviewRequest) -> Result<OverviewResponse> {
     let budget = req.max_chars.unwrap_or(OVERVIEW_CHARS).clamp(1_000, MAX_OVERVIEW_CHARS) as usize;
-    let schema = workspace.schema(store).map_err(err)?;
+    let schema = workspace.schema(store)?;
     let resolver = workspace.resolver(Some(now_rfc3339()));
 
     // One pass over every entity: its types, its values and, for concepts and
@@ -141,8 +138,8 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
     let mut values: Vec<(String, String, Option<Option<String>>)> = Vec::new();
     let mut concepts = Vec::new();
     let mut standards = Vec::new();
-    for subject in store.subjects().map_err(err)? {
-        let view = resolver.resolve_entity(&subject, &store.records_about(&subject).map_err(err)?, &schema);
+    for subject in store.subjects()? {
+        let view = resolver.resolve_entity(&subject, &store.records_about(&subject)?, &schema);
         let mut types: Vec<String> = view.entities(vocab::TYPE).into_iter().map(str::to_string).collect();
         types.sort();
         types.dedup();
@@ -308,7 +305,7 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
         omitted: Some(omitted_line(&format!("{0} types, {0} predicates, {0} concepts, {0} standards", usize::MAX))),
         notice: super::NOTICE.into(),
     };
-    let mut used = serde_json::to_string(&skeleton).map_err(err)?.len();
+    let mut used = serde_json::to_string(&skeleton)?.len();
     let health = skeleton.health;
     let mut fill = |lines: Vec<String>, cap: usize| -> (Vec<String>, usize) {
         let total = lines.len();
@@ -353,12 +350,11 @@ pub const MAX_TEAM_STANDARDS: usize = 10;
 /// entity never leads to them. `ontology_context` and `ontology_entity` list
 /// them with every answer, as the digest does, as `(id, line)` by id.
 /// Resolved at `as_of` (now when `None`), like the answer they come with.
-pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Option<String>) -> Result<Vec<(String, String)>, String> {
-    let schema = workspace.schema(store).map_err(err)?;
+pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Option<String>) -> Result<Vec<(String, String)>> {
+    let schema = workspace.schema(store)?;
     let resolver = workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339)));
     let mut ids: Vec<String> = store
-        .records_with_predicate(vocab::TYPE)
-        .map_err(err)?
+        .records_with_predicate(vocab::TYPE)?
         .into_iter()
         .filter(|r| matches!(r.claim.object.entity(), Some("ModellingStandard" | "Decision")))
         .map(|r| r.claim.subject)
@@ -367,7 +363,7 @@ pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Opti
     ids.dedup();
     let mut candidates = Vec::new();
     for id in ids {
-        let view = resolver.resolve_entity(&id, &store.records_about(&id).map_err(err)?, &schema);
+        let view = resolver.resolve_entity(&id, &store.records_about(&id)?, &schema);
         let types = view.entities(vocab::TYPE);
         if !types.iter().any(|t| *t == "ModellingStandard" || *t == "Decision") {
             continue;

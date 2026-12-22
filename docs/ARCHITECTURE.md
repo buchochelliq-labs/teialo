@@ -10,6 +10,7 @@
 | Storage | One interface, the `Store` trait, and one conformance suite (`teialo_store::conformance`) that every backend passes. Two backends: in memory (no files, no C code), for tests and embedding, and SQLite with FTS5 and indexed edges, the default on disk, following dbt-skills ADR 0001. Graph walks are written once, on the trait. SQLite is behind the `sqlite` feature, on by default. Encryption at rest (SQLCipher through `rusqlite`'s `bundled-sqlcipher`) is a planned feature flag. Graphiti would not help here. |
 | How is curated context shared across a team? | Through git now; a hosted service later. Raw episodes stay on the machine; curated claims are shared as `inferred` packs and promoted to `reviewed` by a person in a PR. |
 | Facts from external sources | Each person syncs them independently into their own `.teialo/`, with their own access. They are never committed or shared; shared files refer to external facts by id only. |
+| How do programs ask? | Through one type, `Graph` (`teialo::Graph`): blocking calls that return typed values. The MCP tools and the `teialo` command call the same methods, so an agent, a person and a host program get the same answer. A host that cannot start a process (a phone app) builds a graph from its own sources, which touches no file; see [EMBEDDING.md](EMBEDDING.md). Errors carry a stable code. |
 | UX | Deferred. The CLI and MCP server come first. |
 | Python | PyO3 bindings later. Python providers can already plug in today as `command` sources. |
 

@@ -7,9 +7,8 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_store::Store;
-use teialo_workspace::{SyncOptions, SyncOutcome, Workspace, now_rfc3339};
-use teialo_workspace::{compact, proposals};
+use teialo_workspace::graph::SearchRequest;
+use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace};
 
 #[derive(Parser)]
 #[command(name = "teialo", version, about = "Layered, provenance-preserving ontology for agents")]
@@ -54,8 +53,9 @@ enum Command {
     /// Search entities.
     Search {
         query: String,
+        /// Most hits to show (at most 50).
         #[arg(long, default_value_t = 10)]
-        limit: usize,
+        limit: u32,
     },
     /// Show the resolved view of an entity, with provenance and conflicts.
     Show {
@@ -256,30 +256,18 @@ fn note(text: &str) {
 }
 
 /// The proposals waiting for a decision, each with what the ontology says now.
-fn pending(workspace: &Workspace, store: &dyn Store) -> Result<Vec<ui::Pending>> {
-    let schema = workspace.schema(store)?;
-    proposals::pending(store)?
-        .into_iter()
-        .map(|(digest, request)| {
-            let view = workspace.resolver(None).resolve_entity(&request.subject, &store.records_about(&request.subject)?, &schema);
-            let current = view.property(&request.predicate).map(|p| match &p.conflict {
-                Some(conflict) => &conflict.candidates,
-                None => &p.values,
-            });
-            let current = current.into_iter().flatten().map(|v| format!("{} {}", compact::object(&v.object), compact::sources(v))).collect();
-            let warnings = proposals::check_vocabulary(store, &request)?.warnings;
-            Ok(ui::Pending { digest, request, current, warnings })
-        })
-        .collect()
+fn pending(graph: &Graph) -> Result<Vec<ui::Pending>> {
+    let pending = graph.pending_proposals()?.into_iter();
+    Ok(pending.map(|p| ui::Pending { digest: p.digest, request: p.request, current: p.current, warnings: p.warnings }).collect())
 }
 
 /// `teialo proposals review`: the screen, then what is left to do.
-fn review(workspace: Workspace, mut store: Box<dyn Store>, by: Option<String>) -> Result<()> {
+fn review(graph: Graph, by: Option<String>) -> Result<()> {
     use std::io::IsTerminal;
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         bail!("`teialo proposals review` needs a terminal; use `teialo proposals list`, `accept` and `reject`");
     }
-    let waiting = pending(&workspace, &*store)?;
+    let waiting = pending(&graph)?;
     if waiting.is_empty() {
         done("No pending proposals.");
         return Ok(());
@@ -290,11 +278,11 @@ fn review(workspace: Workspace, mut store: Box<dyn Store>, by: Option<String>) -
         match decision {
             review::Decision::Accept => {
                 // Asked for here, so a missing name does not stop a rejection.
-                let path = proposals::accept(&workspace, &mut *store, digest, &reviewer(by.clone())?)?;
+                let path = graph.accept_proposal(digest, &reviewer(by.clone())?)?;
                 decided.borrow_mut().0.push(path);
             }
             review::Decision::Reject => {
-                proposals::reject(&*store, digest)?;
+                graph.reject_proposal(digest)?;
                 decided.borrow_mut().1 += 1;
             }
         }
@@ -329,10 +317,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     if teialo_workspace::local::state_dir_ignored(&workspace.root) == Some(false) {
         ui::warning(".teialo/ is not git-ignored. It holds facts synced with your own access; add `.teialo/` to .gitignore so they are never committed.");
     }
-    let mut store = workspace.open_store()?;
+    let graph = Graph::open(workspace)?;
+    let workspace = graph.workspace();
     match cli.command {
         Command::Sync { locked, only } => {
-            let reports = workspace.sync(&mut store, &SyncOptions { locked, only: (!only.is_empty()).then_some(only) })?;
+            let reports = graph.sync(&SyncOptions { locked, only: (!only.is_empty()).then_some(only) })?;
             let mut failed = false;
             let console = ui::stdout();
             let mut synced = Vec::new();
@@ -344,7 +333,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                     SyncOutcome::Synced { version, records } => {
                         println!("synced  {:<16} {records:>6} records  {}", report.source_id, version.unwrap_or_default())
                     }
-                    SyncOutcome::Failed { error } => {
+                    SyncOutcome::Failed { error, .. } => {
                         failed = true;
                         ui::message("bold red", "FAILED ", &format!("{:<16} {error} (previous generation kept)", report.source_id));
                     }
@@ -357,8 +346,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             // digest still reflects the best facts available.
             if let Some(path) = &workspace.config.context.path {
                 let max_chars = workspace.config.context.max_chars.unwrap_or_else(|| teialo_workspace::digest::DigestOptions::default().max_chars);
-                let digest =
-                    teialo_workspace::digest::render(&workspace, &store, &teialo_workspace::digest::DigestOptions { max_chars, ..Default::default() })?;
+                let digest = graph.digest(&teialo_workspace::digest::DigestOptions { max_chars, ..Default::default() })?;
                 let target = workspace.root.join(path);
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir)?;
@@ -369,11 +357,12 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             return Ok(if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS });
         }
         Command::Status => {
+            let (sources, pending) = graph.read(|_, store| Ok((store.sources()?, store.proposals(Some(teialo_store::ProposalStatus::Pending))?.len())))?;
             if let Some(console) = ui::stdout() {
-                ui::print(&console, ui::status(&store.sources()?, &workspace.disabled, proposals::pending(&*store)?.len(), console.width()));
+                ui::print(&console, ui::status(&sources, &workspace.disabled, pending, console.width()));
                 return Ok(ExitCode::SUCCESS);
             }
-            for s in store.sources()? {
+            for s in sources {
                 println!(
                     "{:<16} {:<10} {:<8} {:>6} records  synced {}  {}",
                     s.source_id,
@@ -387,22 +376,18 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             for id in &workspace.disabled {
                 println!("{id:<16} disabled on this machine (.teialo/local.toml)");
             }
-            println!("pending proposals: {}", proposals::pending(&store)?.len());
+            println!("pending proposals: {pending}");
             println!("External facts reflect this machine's last sync; teammates sync independently.");
         }
         Command::Search { query, limit } => {
-            let hits = store.search(&query, limit)?;
+            let hits = graph.search(SearchRequest { query: query.clone(), limit: Some(limit), ..Default::default() })?.hits;
             if let Some(console) = ui::stdout() {
                 if hits.is_empty() {
                     note(&format!("Nothing matches `{query}`."));
                     return Ok(ExitCode::SUCCESS);
                 }
-                let (resolver, schema) = (workspace.resolver(Some(now_rfc3339())), workspace.schema(&*store)?);
-                let rows = hits.into_iter().map(|hit| {
-                    let view = resolver.resolve_entity(&hit.id, &store.records_about(&hit.id)?, &schema);
-                    Ok((hit.id, compact::summary(&view), hit.score))
-                });
-                console.print(&ui::search(&rows.collect::<Result<Vec<_>>>()?));
+                let rows: Vec<_> = hits.into_iter().map(|hit| (hit.id, hit.summary, hit.score)).collect();
+                console.print(&ui::search(&rows));
                 return Ok(ExitCode::SUCCESS);
             }
             for hit in hits {
@@ -410,12 +395,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Show { id, as_of, json } => {
-            let mut records = store.records_about(&id)?;
-            if records.is_empty() {
+            let Some(view) = graph.view(&id, as_of)? else {
                 bail!("no records about `{id}`");
-            }
-            records.extend(proposals::pending_records(&store, &id)?);
-            let view = workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339))).resolve_entity(&id, &records, &workspace.schema(&store)?);
+            };
             match ui::stdout().filter(|_| !json) {
                 Some(console) => console.print(&ui::entity(&view)),
                 None => print_json(&view)?,
@@ -431,7 +413,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 ContextStyle::Index => (DigestStyle::Index, INDEX_MAX_CHARS),
             };
             let options = DigestOptions { max_chars: max_chars.unwrap_or(default_max), fixed_issues, style, expand_for };
-            let digest = teialo_workspace::digest::render(&workspace, &store, &options)?;
+            let digest = graph.digest(&options)?;
             match out {
                 Some(path) => {
                     std::fs::write(&path, &digest)?;
@@ -441,7 +423,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Neighbors { id, depth, max_edges, json } => {
-            let around = store.neighbors(&id, depth, max_edges)?;
+            let around = graph.neighbors(&id, depth, max_edges)?;
             match ui::stdout().filter(|_| !json) {
                 Some(console) => console.print(&ui::neighbors(&around)),
                 None => print_json(&around)?,
@@ -454,13 +436,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             None => note(&format!("`{source}` runs no command from teialo.toml; nothing to trust.")),
         },
         Command::Proposals { action } => match action {
-            ProposalAction::Review { by } => review(workspace, store, by)?,
+            ProposalAction::Review { by } => review(graph, by)?,
             ProposalAction::List => {
                 if let Some(console) = ui::stdout() {
-                    ui::print(&console, ui::proposals(&pending(&workspace, &*store)?));
+                    ui::print(&console, ui::proposals(&pending(&graph)?));
                     return Ok(ExitCode::SUCCESS);
                 }
-                for (digest, request) in proposals::pending(&store)? {
+                for ui::Pending { digest, request, warnings, .. } in pending(&graph)? {
                     println!(
                         "{digest}\n  {} {} {}\n  rationale: {}",
                         request.subject,
@@ -468,22 +450,22 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                         serde_json::to_string(&request.object)?,
                         request.rationale
                     );
-                    for warning in proposals::check_vocabulary(&store, &request)?.warnings {
+                    for warning in warnings {
                         println!("  warning: {warning}");
                     }
                 }
             }
             ProposalAction::Accept { digest, by } => {
-                let path = proposals::accept(&workspace, &mut store, &digest, &reviewer(by)?)?;
+                let path = graph.accept_proposal(&digest, &reviewer(by)?)?;
                 done(&format!("Accepted. Review and commit {path}."));
             }
             ProposalAction::Reject { digest } => {
-                proposals::reject(&store, &digest)?;
+                graph.reject_proposal(&digest)?;
                 done(&format!("Rejected {digest}."));
             }
         },
         Command::Wiki { action: WikiAction::Build { dir, check } } => {
-            let files = teialo_workspace::wikibuild::build(&workspace, &store)?;
+            let files = graph.wiki_pages()?;
             let changes = teialo_workspace::wikibuild::write(&dir, &files, check)?;
             let verb = if check { "would write" } else { "wrote" };
             for path in &changes.written {

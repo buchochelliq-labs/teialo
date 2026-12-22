@@ -1,6 +1,8 @@
 //! Output that is not a terminal stays what scripts and agents read: plain
 //! lines and JSON, without styling (a terminal gets rs-rich; see src/ui.rs).
 
+#![cfg(feature = "cli")]
+
 use std::path::Path;
 use std::process::{Command, Output};
 
