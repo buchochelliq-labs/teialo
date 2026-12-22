@@ -2,8 +2,8 @@
 //!
 //! A [`SourceKind`] turns a `[[source]]` table into a [`ConfiguredSource`],
 //! which opens a [`Source`] at every sync. [`SourceKinds`] holds the kinds a
-//! workspace knows: `pack`, `git`, `wiki`, `command` and `ods` by default, and
-//! any a host registers. `docs/PLUGINS.md` is the guide for authors.
+//! workspace knows: `pack`, `git`, `wiki` and `command` by default, and any a
+//! host registers. `docs/PLUGINS.md` is the guide for authors.
 //!
 //! Sync, not the kind, keeps these guarantees for every source:
 //!
@@ -115,7 +115,8 @@ pub trait SourceKind: Send + Sync {
 }
 
 /// What a source's facts are to the people and agents reading them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SourceRole {
     /// The team's own facts.
     #[default]
@@ -233,7 +234,10 @@ impl SourceKinds {
     pub fn get(&self, name: &str) -> Result<&dyn SourceKind> {
         self.kinds.get(name).map(|k| &**k).ok_or_else(|| {
             let known: Vec<&str> = self.kinds.keys().map(String::as_str).collect();
-            WorkspaceError::Config(format!("unknown source kind `{name}` (known: {})", known.join(", ")))
+            WorkspaceError::Config(format!(
+                "unknown source kind `{name}` (known: {}); for sources from elsewhere see https://github.com/buchochelliq-labs/teialo/blob/main/docs/PLUGINS.md",
+                known.join(", ")
+            ))
         })
     }
 }
@@ -264,13 +268,11 @@ fn configure<T: ConfiguredSource + DeserializeOwned + 'static>(table: &toml::Tab
     Ok(Box::new(settings::<T>(table)?))
 }
 
-const BUILT_IN: [BuiltIn; 5] = [
+const BUILT_IN: [BuiltIn; 4] = [
     BuiltIn { name: "pack", configure: configure::<Pack>, local_settings: &[] },
     BuiltIn { name: "git", configure: configure::<Git>, local_settings: &[] },
     BuiltIn { name: "wiki", configure: configure::<Wiki>, local_settings: &[] },
     BuiltIn { name: "command", configure: configure::<Command>, local_settings: &["command"] },
-    // Leaves for a crate of its own with #6.
-    BuiltIn { name: "ods", configure: configure::<Ods>, local_settings: &["command", "project_dir", "target_dir"] },
 ];
 
 /// A pack directory, relative to the workspace root.
@@ -351,6 +353,8 @@ struct Command {
     command: Vec<String>,
     #[serde(default = "default_command_authority")]
     authority: Authority,
+    #[serde(default)]
+    role: SourceRole,
 }
 
 impl ConfiguredSource for Command {
@@ -364,48 +368,12 @@ impl ConfiguredSource for Command {
         }))
     }
 
+    fn role(&self) -> SourceRole {
+        self.role
+    }
+
     fn command(&self) -> Option<Vec<String>> {
         Some(self.command.clone())
-    }
-}
-
-/// A dbt project as OpenDataSuite understands it: assets, columns, keys and
-/// relationships with ODS's evidence (`ods erd generate`).
-#[derive(Debug, Deserialize)]
-struct Ods {
-    /// dbt project directory, relative to the workspace root.
-    #[serde(default = "default_path")]
-    project_dir: String,
-    /// dbt target directory, relative to the workspace root; ODS's default when unset.
-    #[serde(default)]
-    target_dir: Option<String>,
-    /// The `ods` executable (and leading arguments).
-    #[serde(default = "default_ods_command")]
-    command: Vec<String>,
-    /// Include naming-convention keys, recorded as `inferred`.
-    #[serde(default)]
-    infer: bool,
-}
-
-impl ConfiguredSource for Ods {
-    fn open(&self, cx: &SourceContext) -> Result<Box<dyn Source>> {
-        Ok(Box::new(teialo_ods::OdsSource {
-            id: cx.info.id.clone(),
-            layer: cx.info.layer,
-            command: self.command.clone(),
-            project_dir: cx.root.join(&self.project_dir),
-            target_dir: self.target_dir.as_ref().map(|t| cx.root.join(t)),
-            infer: self.infer,
-        }))
-    }
-
-    fn role(&self) -> SourceRole {
-        SourceRole::Structure
-    }
-
-    /// The built-in default needs no trust.
-    fn command(&self) -> Option<Vec<String>> {
-        (self.command != default_ods_command()).then(|| self.command.clone())
     }
 }
 
@@ -415,10 +383,6 @@ fn default_rev() -> String {
 
 fn default_path() -> String {
     ".".into()
-}
-
-fn default_ods_command() -> Vec<String> {
-    vec!["ods".into()]
 }
 
 fn default_wiki_authority() -> Authority {
@@ -441,12 +405,10 @@ mod tests {
     fn built_in_kinds_have_their_defaults() {
         let git: Git = read("url = \"https://example.com/ontology.git\"").unwrap();
         assert_eq!((git.rev.as_str(), git.path.as_str()), ("main", "."));
-        let ods: Ods = read("target_dir = \"target\"").unwrap();
-        assert!(ods.project_dir == "." && !ods.infer);
-        assert_eq!(ods.command(), None, "the default `ods` needs no trust");
-        let ods: Ods = read("command = [\"./ods\"]").unwrap();
-        assert_eq!(ods.command(), Some(vec!["./ods".to_string()]));
-        assert_eq!(read::<Command>("command = [\"x\"]").unwrap().authority, Authority::Observed);
+        let command: Command = read("command = [\"x\"]").unwrap();
+        assert_eq!((command.authority, command.role), (Authority::Observed, SourceRole::Team));
+        assert_eq!(read::<Command>("command = [\"x\"]\nrole = \"structure\"").unwrap().role(), SourceRole::Structure);
+        assert!(read::<Command>("command = [\"x\"]\nrole = \"dbt\"").unwrap_err().contains("unknown variant `dbt`"));
         assert_eq!(read::<Wiki>("path = \"~/wiki\"").unwrap().authority, Authority::Inferred);
         assert!(read::<Pack>("").unwrap_err().contains("missing field `path`"));
     }
@@ -456,7 +418,7 @@ mod tests {
         let mut kinds = SourceKinds::default();
         assert!(kinds.register(BUILT_IN[0]).unwrap_err().to_string().contains("already registered"));
         let error = kinds.get("sharepoint").err().unwrap().to_string();
-        assert!(error.contains("`sharepoint` (known: command, git, ods, pack, wiki)"), "{error}");
+        assert!(error.contains("`sharepoint` (known: command, git, pack, wiki)"), "{error}");
         assert!(SourceKinds::empty().get("pack").is_err());
     }
 }

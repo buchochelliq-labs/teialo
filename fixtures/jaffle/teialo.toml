@@ -1,6 +1,6 @@
 # A dbt project where OpenDataSuite supplies the structure and the ontology adds
 # meaning. Tests replace REPLACED_BY_TESTKIT (central git repository) and
-# ODS_BIN (the `ods` executable).
+# ODS_SOURCE and ODS_BIN (examples/opendatasuite/ods_source.py and the `ods` executable).
 
 [resolution]
 mode = "priority"
@@ -16,9 +16,9 @@ path = "packs/core"
 [[source]]
 id = "dbt"
 layer = "repository"
-kind = "ods"
-target_dir = "target"
-command = ["ODS_BIN"]
+kind = "command"
+command = ["python3", "ODS_SOURCE", "--ods", "ODS_BIN", "--target-dir", "target"]
+role = "structure"
 
 [[source]]
 id = "repo"

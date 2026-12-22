@@ -1,15 +1,15 @@
 ---
 name: ontology-grounding
-description: Ground data-model design in the team's ontology (central pack, repository facts, local overlay) through the `teialo` MCP server, alongside OpenDataSuite's `ods` server for project structure, preserving provenance, conflicts and the propose-then-review boundary.
+description: Ground data-model design in the team's ontology (central pack, repository facts, local overlay) through the `teialo` MCP server, preserving provenance, conflicts and the propose-then-review boundary.
 ---
 
 # Ground a design in the ontology
 
 Use when designing or revising a data model (entities, grain, keys,
 relationships) in a repository with an `teialo.toml`. The ontology holds what the
-team agreed (definitions, grain, measures, standards, decisions); OpenDataSuite
-(ODS) holds what the dbt project shows (lineage, keys, tests). A grain ODS
-reports as unknown may be agreed here. Check before you answer.
+team agreed (definitions, grain, measures, standards, decisions). What the
+project's code shows (lineage, keys, tests) may be served by another tool, with
+a skill of its own. Check before you answer.
 
 ## Look up, cheaply
 
@@ -31,17 +31,13 @@ reports as unknown may be agreed here. Check before you answer.
 4. When a search finds nothing or the domain is unfamiliar, call
    `ontology_overview` once: the types, predicates, main concepts (aliases,
    the models that represent them) and standards, to find the right id or word.
-5. Answers are compact and leave out facts only dbt asserts; ask ODS for those
-   rather than `include: all`. Ask for `detail: full` only when provenance
+5. Answers are compact and leave out structure another tool serves; ask that
+   tool rather than `include: all`. Ask for `detail: full` only when provenance
    (locator, version, rationale) matters to the answer.
 
-Ask ODS, not the ontology, about structure: `ods_describe_entity` for keys and
-grain evidence, `ods_erd` and `ods_plan_query` for joins, `ods_lineage` and
-`ods_impact` for what a change affects. Search ODS once (`ods_search` or
-`ods_find_data`), then describe what it found; do not repeat a search with the
-same words. Ids are shared: a model is its node id, a column `<node id>#<column>`.
-Unknown lineage in ODS is uncertainty, never "no impact"; ontology
-relationships are business assertions, not lineage or foreign keys.
+Relationships here are business assertions, not lineage or foreign keys. For
+those, use the tool that serves the project's structure, passing ids unchanged:
+a dbt model is its node id, a column `<node id>#<column>`.
 
 ## Answer
 
@@ -50,7 +46,7 @@ relationships are business assertions, not lineage or foreign keys.
   artifact; `inferred` is a guess).
 - "Sources disagree (settled by priority)": use the winner, mention the other
   when it matters, and raise it when the other is stronger evidence (a key
-  dbt tests against a team note): priority ranks sources, not truth.
+  the project tests against a team note): priority ranks sources, not truth.
 - "UNRESOLVED": show both and ask; never pick a winner, even when the user asks
   which is right. Say who can settle it (the owners or teams the sources name)
   and how to proceed meanwhile (e.g. show both figures, labelled). Propose a

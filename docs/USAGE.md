@@ -32,8 +32,7 @@ Connect your coding agents in one step:
 teialo init --agents claude-code,copilot,generic   # also works after teialo init
 ```
 
-- **Claude Code:** `.mcp.json` with the `teialo` server (and `ods` for a dbt
-  project), the `ontology-grounding` and `steno` skills in `.claude/skills/`, and
+- **Claude Code:** `.mcp.json` with the `teialo` server, the `ontology-grounding` and `steno` skills in `.claude/skills/`, and
   `CLAUDE.md` importing your digest.
 - **Copilot:** `.vscode/mcp.json`, the agent in `.github/agents/`, the skills
   in `.github/skills/`, and a pointer in `.github/copilot-instructions.md`.
@@ -41,10 +40,11 @@ teialo init --agents claude-code,copilot,generic   # also works after teialo ini
   fallback.
 
 Commit those files. Re-running is safe: MCP configs are merged and teialo's
-Markdown sections are replaced.
+Markdown sections are replaced. `--extension <file>` adds another tool's MCP server,
+skill and instructions; see [PLUGINS.md](PLUGINS.md#agent-setup).
 
-For Claude Code there is also a plugin with the same servers, skills and
-agent (it needs `teialo` and `ods` on PATH):
+For Claude Code there is also a plugin with the same server, skills and
+agent (it needs `teialo` on PATH):
 
 ```
 /plugin marketplace add buchochelliq-labs/teialo
@@ -54,7 +54,7 @@ agent (it needs `teialo` and `ods` on PATH):
 Prebuilt `teialo` binaries for Linux, macOS and Windows are attached to each
 [release](https://github.com/buchochelliq-labs/teialo/releases), and
 the crates are on crates.io (`teialo` and its libraries `teialo-core`, `teialo-store`,
-`teialo-ods`, `teialo-workspace`, `teialo-mcp`). From a checkout, `cargo install --path
+`teialo-workspace`, `teialo-mcp`). From a checkout, `cargo install --path
 crates/teialo-cli` installs `teialo` too.
 Releases follow the buchochelliq-labs standard,
 [rab, the Release Asset Bundle](https://github.com/buchochelliq-labs/release-asset-bundle):
@@ -100,13 +100,16 @@ teialo proposals accept <digest>   # appends to .ontology/accepted.yaml; you com
 In CI, `teialo sync --locked` uses the commits pinned in `teialo.lock`.
 
 For a dbt project, add OpenDataSuite as a source (`pip install opendatasuite`)
-and run `ods mcp` next to `teialo mcp`:
+through the script in [`examples/opendatasuite`](../examples/opendatasuite), which
+also has the agent extension that runs `ods mcp` next to `teialo mcp`:
 
 ```toml
 [[source]]
 id = "dbt"
 layer = "repository"
-kind = "ods"
+kind = "command"
+command = ["python3", "tools/ods_source.py"]
+role = "structure"
 ```
 
 A markdown wiki (an [llm-wiki](https://github.com/nvk/llm-wiki) topic, an
@@ -145,10 +148,10 @@ fact, edit the source it cites.
 | `crates/teialo-core` | Claims, provenance, authority, layers, the `Source` trait, conflict resolution |
 | `crates/teialo-store` | The `Store` interface (generations per source, search, bounded traversal, proposals), its in-memory and SQLite backends, and the conformance suite for backends |
 | `crates/teialo-workspace` | `teialo.toml`, pack format, git/pack/wiki/command sources, `teialo.lock`, sync, proposal review |
-| `crates/teialo-ods` | OpenDataSuite as a source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `crates/teialo-mcp` | MCP server (`rmcp`, stdio) |
 | `crates/teialo-cli` | The `teialo` binary |
 | `crates/teialo-testkit` | Fixtures, scripted scenarios, replay, model-driven episodes |
+| `examples/opendatasuite` | OpenDataSuite as an external source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `packs/core` | The central pack: data-modelling vocabulary and example concepts |
 | `skills/`, `agents/`, `.github/agents/` | Agent skills and the agent definition (Claude Code and Copilot formats), tested against the live tool list |
 | `scenarios/` | Scripted agent/human scenarios run on every PR |
@@ -186,5 +189,4 @@ from dbt-skills and what has not.
 
 ## License
 
-Apache License 2.0: see [LICENSE](LICENSE). OpenDataSuite, which `teialo` builds on,
-is also Apache-2.0.
+Apache License 2.0: see [LICENSE](LICENSE). OpenDataSuite is also Apache-2.0.

@@ -64,7 +64,7 @@ predicates:
     definition: Scope of a standard or decision.
     cardinality: many
 
-  # Physical structure. OpenDataSuite supplies these for dbt projects (teialo-ods);
+  # Physical structure. For a dbt project, OpenDataSuite supplies these;
   # subjects are ODS node ids, columns are `<node id>#<column>`.
   - id: asset_kind
     label: asset kind

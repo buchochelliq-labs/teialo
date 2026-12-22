@@ -10,7 +10,7 @@
 //! Relationships hold now or not at all: one that has ended or not begun is
 //! not a step. Known-issue `affects` links, types and wiki articles are not
 //! steps: an issue or an article mentioning two things does not connect them.
-//! Steps from OpenDataSuite are dbt structure (columns and keys), labelled as
+//! Steps from a source of structure are layout (columns and keys), labelled as
 //! such: a path is never lineage.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -66,7 +66,7 @@ pub struct PathResponse {
     #[serde(skip)]
     pub others: (usize, bool),
     /// The note's warnings without the path count: a truncated search,
-    /// disputed steps, dbt structure.
+    /// disputed steps, structure.
     #[serde(skip)]
     pub caveats: Vec<String>,
 }
@@ -190,7 +190,7 @@ pub fn find(
             format!("no path found before the search reached its limit of {MAX_EXPANDED} entities; try entities closer together, or ontology_context")
         } else {
             format!(
-                "no path within {max_hops} relationships (the team's facts and dbt structure, as they hold now); raise max_hops up to {MAX_HOPS}, or the two may not be connected"
+                "no path within {max_hops} relationships (the team's facts and structure, as they hold now); raise max_hops up to {MAX_HOPS}, or the two may not be connected"
             )
         };
         return Ok(response(false, Vec::new(), Some(note), Vec::new()));
@@ -224,8 +224,8 @@ pub fn find(
         }
     }
 
-    let ods = workspace.sources_with_role(SourceRole::Structure);
-    let mut uses_ods = false;
+    let structure = workspace.sources_with_role(SourceRole::Structure);
+    let mut uses_structure = false;
     let mut disputed_any = false;
     let paths: Vec<Path> = paths
         .into_iter()
@@ -236,12 +236,12 @@ pub fn find(
                 .map(|edge| {
                     // Cite only the sources that assert the step now.
                     let (value, disputed) = &asserted[&edge.subject][&key(&edge.predicate, &edge.object, &edge.qualifiers)];
-                    let dbt = value.sources.iter().all(|p| ods.contains(&p.source_id));
-                    uses_ods |= dbt;
+                    let is_structure = value.sources.iter().all(|p| structure.contains(&p.source_id));
+                    uses_structure |= is_structure;
                     disputed_any |= disputed;
                     let mut line = format!("{} {}", edge.subject, compact::line(&edge.predicate, value));
-                    if dbt {
-                        line.push_str(" (dbt structure)");
+                    if is_structure {
+                        line.push_str(" (structure)");
                     }
                     if *disputed {
                         line.push_str(" (DISPUTED: sources disagree on this relationship, UNRESOLVED)");
@@ -258,8 +258,8 @@ pub fn find(
     if disputed_any {
         caveats.push("a DISPUTED step depends on a relationship the sources disagree on: show both and ask, do not treat the path as settled".to_string());
     }
-    if uses_ods {
-        caveats.push("steps marked dbt structure come from OpenDataSuite (columns and keys); they are not lineage, ask ods_lineage for that".to_string());
+    if uses_structure {
+        caveats.push("steps marked structure show how the data is laid out (columns and keys); they are not lineage".to_string());
     }
     let mut notes = Vec::new();
     if total > paths.len() {

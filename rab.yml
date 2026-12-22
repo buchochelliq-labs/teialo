@@ -20,10 +20,6 @@ packages:
     registry: crates.io
     manifest: crates/teialo-store/Cargo.toml
     version: "0.1.0"
-  - name: teialo-ods
-    registry: crates.io
-    manifest: crates/teialo-ods/Cargo.toml
-    version: "0.1.0"
   - name: teialo-workspace
     registry: crates.io
     manifest: crates/teialo-workspace/Cargo.toml

@@ -84,7 +84,7 @@ async fn labels_dbt_structure_and_follows_team_facts() {
     // A key between two models comes from OpenDataSuite, and is labelled as structure, not lineage.
     let result = path(&mut session, json!({ "from": "model.jaffle_ods.orders", "to": "model.jaffle_ods.customers" })).await;
     let text = result.to_string();
-    assert!(text.contains("(dbt structure)") && text.contains("not lineage"), "{result}");
+    assert!(text.contains("(structure)") && text.contains("not lineage"), "{result}");
     session.close().await.unwrap();
 }
 

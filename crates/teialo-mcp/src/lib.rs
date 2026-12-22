@@ -32,7 +32,7 @@ the models and concepts involved: ontology_context takes dbt node ids (model.<pr
 returns their facts, the relationships between them and, under `paths`, how the ones you name connect, in one \
 call; ontology_entity gives one entity in detail. When a search \
 finds nothing or the domain is unfamiliar, ontology_overview shows what kinds of things are recorded. Answers are \
-compact by default and, when OpenDataSuite is configured, leave out facts only dbt asserts (ask ODS for those). \
+compact by default and, when another tool serves the structure (columns, keys), leave out facts only it asserts (ask that tool for those). \
 Cite each fact's source and authority. Report unresolved conflicts and ask; never pick a winner. \
 Mention the open known issues listed for the entities you use; fixed ones are left out unless asked for. \
 Wiki articles (type Document, under `background`) are unreviewed background: cite them as such, never as the \
@@ -119,7 +119,7 @@ pub enum Detail {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Include {
-    // The team's own facts; facts only OpenDataSuite asserts are counted, not listed.
+    // The team's own facts; facts only a source of structure asserts are counted, not listed.
     Team,
     // Every fact.
     All,
@@ -146,7 +146,7 @@ pub struct EntityRequest {
     /// `compact` (default) or `full` provenance.
     #[serde(default)]
     pub detail: Option<Detail>,
-    /// `team` (default when OpenDataSuite is configured) or `all`.
+    /// `team` (default when a source of structure is configured) or `all`.
     #[serde(default)]
     pub include: Option<Include>,
     /// `detailed` (default) or `concise`: no qualifiers, first source only.
@@ -219,7 +219,7 @@ pub struct ContextRequest {
     /// Character budget for the answer (default 6000, at most 20000).
     #[serde(default)]
     pub max_chars: Option<u32>,
-    /// `team` (default when OpenDataSuite is configured) or `all`.
+    /// `team` (default when a source of structure is configured) or `all`.
     #[serde(default)]
     pub include: Option<Include>,
     /// Known issues to list: `open` (default) or `all`, which adds fixed ones.
@@ -251,7 +251,7 @@ pub struct Connection {
     pub hops: usize,
     /// One relationship per step, as its source states it.
     pub steps: Vec<String>,
-    /// Other paths of the same length, disputed steps, dbt structure.
+    /// Other paths of the same length, disputed steps, structure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -308,10 +308,10 @@ fn keeps(include: Include, team: &BTreeSet<String>, sources: &[teialo_core::Prov
     include == Include::All || sources.iter().any(|p| team.contains(&p.source_id) || p.authority == teialo_core::Authority::Proposed)
 }
 
-fn omitted_note(dbt_only: usize, more: &str) -> Option<String> {
+fn omitted_note(structure_only: usize, more: &str) -> Option<String> {
     let mut parts = Vec::new();
-    if dbt_only > 0 {
-        parts.push(format!("{dbt_only} facts only dbt asserts (columns, keys, tests): ask OpenDataSuite, or pass include: all"));
+    if structure_only > 0 {
+        parts.push(format!("{structure_only} facts are structure (columns, keys, tests) that another tool serves: ask that tool, or pass include: all"));
     }
     if !more.is_empty() {
         parts.push(more.to_string());
@@ -367,7 +367,7 @@ impl OntologyServer {
         Ok(lines)
     }
 
-    /// `include`, or by default the team's facts when ODS can serve the rest.
+    /// `include`, or by default the team's facts when another tool serves the rest.
     fn include(workspace: &Workspace, include: Option<Include>) -> Include {
         include.unwrap_or(if compact::has_structure_source(workspace) { Include::Team } else { Include::All })
     }
@@ -571,7 +571,7 @@ impl OntologyServer {
             let seeds = order.len();
             let mut found_relationships = Vec::new();
             let mut seen = BTreeSet::new();
-            let mut dbt_only = 0;
+            let mut structure_only = 0;
             let mut truncated = false;
             let mut frontier = order.clone();
             for _ in 0..depth {
@@ -599,7 +599,7 @@ impl OntologyServer {
                             Ok(!compact::facts(&view, false, |v| keeps(include, &team, &v.sources)).lines.is_empty())
                         };
                         if !keeps(include, &team, &edge.sources) && !team_column()? {
-                            dbt_only += 1;
+                            structure_only += 1;
                             continue;
                         }
                         if kept == MAX_CONTEXT_EDGES {
@@ -668,11 +668,11 @@ impl OntologyServer {
             let mut skipped_entities = 0;
             // A concise answer keeps what the question names whole and shortens
             // the neighbours' text, leaving out types: ontology_entity has the rest.
-            let mut entity = |id: &String, named: bool, used: &mut usize, dbt_only: &mut usize| -> Result<(), String> {
+            let mut entity = |id: &String, named: bool, used: &mut usize, structure_only: &mut usize| -> Result<(), String> {
                 let view = Self::resolve(ws, store, id, None)?;
                 let style = compact::Style { concise, clip: (concise && !named).then_some(CONCISE_NEIGHBOUR_CHARS) };
                 let facts = compact::facts_as(&view, false, style, |v| keeps(include, &team, &v.sources));
-                *dbt_only += facts.omitted;
+                *structure_only += facts.omitted;
                 let entity = ContextEntity {
                     id: id.clone(),
                     label: view.text(vocab::LABEL).filter(|l| *l != id).map(str::to_string),
@@ -689,7 +689,7 @@ impl OntologyServer {
                 Ok(())
             };
             for id in &order[..seeds] {
-                entity(id, true, &mut used, &mut dbt_only)?;
+                entity(id, true, &mut used, &mut structure_only)?;
             }
             let mut paths = Vec::new();
             let mut skipped_paths = 0;
@@ -713,7 +713,7 @@ impl OntologyServer {
                 }
             }
             for id in &order[seeds..] {
-                entity(id, false, &mut used, &mut dbt_only)?;
+                entity(id, false, &mut used, &mut structure_only)?;
             }
             let mut more = Vec::new();
             if skipped_entities + skipped_relationships + skipped_paths > 0 {
@@ -727,7 +727,7 @@ impl OntologyServer {
             }
             let team_standards: Vec<String> =
                 all_standards.into_iter().filter(|(id, _)| !entities.iter().any(|e| e.id == *id)).map(|(_, line)| line).collect();
-            Ok(Json(ContextResponse { entities, relationships, paths, known_issues, team_standards, not_found, omitted: omitted_note(dbt_only, &more.join("; ")), notice: NOTICE.into() }))
+            Ok(Json(ContextResponse { entities, relationships, paths, known_issues, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into() }))
         })
     }
 

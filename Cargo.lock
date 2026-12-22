@@ -1245,16 +1245,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ods-erd"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b9f9c8287008f7d160a05fd89fe54a9a08076f80501b0cac8c5d35270d86886"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2126,16 +2116,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "teialo-ods"
-version = "0.1.0"
-dependencies = [
- "ods-erd",
- "serde",
- "serde_json",
- "teialo-core",
-]
-
-[[package]]
 name = "teialo-store"
 version = "0.1.0"
 dependencies = [
@@ -2178,7 +2158,6 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "teialo-core",
- "teialo-ods",
  "teialo-store",
  "tempfile",
  "thiserror",

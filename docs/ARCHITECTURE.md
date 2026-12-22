@@ -4,7 +4,7 @@
 
 | Question | Decision |
 |---|---|
-| Generic or dbt-specific? | Generic core. dbt structure comes from OpenDataSuite (source kind `ods`); the ontology complements ODS and never re-parses dbt artifacts. See [ECOSYSTEM.md](ECOSYSTEM.md). |
+| Generic or dbt-specific? | Generic core. dbt structure comes from OpenDataSuite (an external source, [`examples/opendatasuite`](../examples/opendatasuite)); the ontology complements ODS and never re-parses dbt artifacts. See [ECOSYSTEM.md](ECOSYSTEM.md). |
 | Where does the central ontology live? | Git packs now, pinned by `teialo.lock`. A hosted service later. Consumption goes through the `Source` trait, so neither the store nor agents care where facts come from. |
 | Build our own graph, or adopt Graphiti/Cognee? | Build our own core. Graphiti's LLM-driven ingestion is non-deterministic (bad for CI and review), needs a graph-database service and has no notion of authority or review. It can later be a *source* producing `proposed` or `inferred` claims from unstructured material. We took its bi-temporal idea: claim validity (`valid.from/until`) is separate from when we learned it (`retrieved_at`, `source_version`). |
 | Storage | One interface, the `Store` trait, and one conformance suite (`teialo_store::conformance`) that every backend passes. Two backends: in memory (no files, no C code), for tests and embedding, and SQLite with FTS5 and indexed edges, the default on disk, following dbt-skills ADR 0001. Graph walks are written once, on the trait. SQLite is behind the `sqlite` feature, on by default. Encryption at rest (SQLCipher through `rusqlite`'s `bundled-sqlcipher`) is a planned feature flag. Graphiti would not help here. |
@@ -85,16 +85,15 @@ Consistency comes from the shared configuration: `teialo.lock` pins central
 packs, and `teialo sync --locked` reproduces them in CI. Sources that read local
 state (ODS reads the person's dbt `target/`) reflect that machine.
 
-**Running commands needs local trust.** A `command` source, or an `ods` source
-with a non-default executable, runs a program named in `teialo.toml`. Cloning a
-repository and running `teialo sync` must not execute whatever it says, so these
+**Running commands needs local trust.** A `command` source runs a program
+named in `teialo.toml`. Cloning a repository and running `teialo sync` must not execute whatever it says, so these
 sources fail until the person reviews the command and runs `teialo trust <source>`.
 Trust is stored in `.teialo/trusted.toml` per source and exact command; a pulled
-change to the command needs trusting again. The built-in `ods` default and
-commands set in `.teialo/local.toml` are the person's own choice and need none.
+change to the command needs trusting again. Commands set in
+`.teialo/local.toml` are the person's own choice and need none.
 
 `.teialo/local.toml` adjusts sources for one machine, for example disabling a
-source the person cannot access, or pointing at their `ods` binary or dbt target.
+source the person cannot access, or pointing at their own copy of a source's command.
 It never changes `teialo.toml` or `teialo.lock`; a locally disabled source keeps its
 pin for everyone else. `teialo init` adds `.teialo/` to `.gitignore`, and every
 command warns if it is not ignored.
@@ -127,9 +126,8 @@ trait Source { fn info(&self) -> SourceInfo; fn fetch(&self, cursor: Option<&str
 |---|---|
 | `git` | Central packs. The commit is pinned in `teialo.lock`; `--locked` refuses unpinned sources. |
 | `pack` | A directory of YAML in the repository (`.ontology/`). Committed files default to `reviewed`. |
-| `ods` | A dbt project through OpenDataSuite (`ods erd generate --json`), read with ODS's `ods-erd` types. |
 | `wiki` | A markdown wiki: an llm-wiki topic (its compiled `wiki/` articles, not `raw/`), an Obsidian vault or `docs/`. Each article is a `Document` whose claims are about the article itself, so it cannot conflict with or override a team fact. Links and tags that name an entity become `about`, links to other articles `links_to`. Claims carry the source's authority (`inferred` by default). Synced after the other sources, so links match what they hold. Not in the digest. |
-| `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. |
+| `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. Its `role` says whether its facts are the team's, structure or background. |
 
 Kinds are looked up in a registry (`teialo_workspace::kinds`), and a host can
 register its own. The core never asks which kind a source is, only what the kind

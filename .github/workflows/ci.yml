@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # OpenDataSuite for the teialo-ods integration test (pinned like ods-erd).
+      # OpenDataSuite for the tests of examples/opendatasuite.
       - run: pip install opendatasuite==0.0.2
       # The release configuration matches the manifests, and the installed
       # rab copy is unmodified (it changes only by installing again).
@@ -64,3 +64,5 @@ jobs:
       # A host can embed the workspace and the MCP server without SQLite.
       - run: cargo clippy -p teialo-store -p teialo-workspace -p teialo-mcp --no-default-features --all-targets
       - run: "! cargo tree -p teialo-mcp --no-default-features -e normal | grep sqlite"
+      # OpenDataSuite stays outside the core (#6).
+      - run: "! cargo tree --workspace -e normal | grep -i ods-"

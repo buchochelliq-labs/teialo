@@ -1,0 +1,14 @@
+# What coding agents need to use OpenDataSuite next to Teialo:
+#   teialo init --agents claude-code --extension path/to/agents.toml
+name = "opendatasuite"
+skill = "SKILL.md"
+instructions = """
+## dbt project structure
+
+For the dbt project's structure (columns, keys, joins, lineage, impact), use
+OpenDataSuite's `ods` MCP server. Its ids are the team ontology's ids.
+"""
+
+[mcp_servers.ods]
+command = "ods"
+args = ["mcp"]

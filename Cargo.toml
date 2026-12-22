@@ -17,11 +17,7 @@ teialo-core = { path = "crates/teialo-core", version = "0.1.0" }
 # the CLI and the test kit turn `sqlite` on.
 teialo-store = { path = "crates/teialo-store", version = "0.1.0", default-features = false }
 teialo-workspace = { path = "crates/teialo-workspace", version = "0.1.0", default-features = false }
-teialo-ods = { path = "crates/teialo-ods", version = "0.1.0" }
 
-# OpenDataSuite: the ontology consumes its typed outputs rather than re-deriving them.
-# From crates.io, where ODS publishes every crate at its product version (ODS ADR-0035).
-ods-erd = "0.1.3"
 teialo-mcp = { path = "crates/teialo-mcp", version = "0.1.0", default-features = false }
 teialo-testkit = { path = "crates/teialo-testkit" }
 

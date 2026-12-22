@@ -45,7 +45,7 @@ async fn ontology_answers_are_compact_and_leave_dbt_facts_to_ods() {
     assert!(facts.contains("grain: one row per order [repo reviewed]"), "{compact}");
     assert!(facts.contains("represents → concept:order [repo reviewed]"), "{compact}");
     assert!(!facts.contains("primary_key"), "dbt-only facts are left to ODS: {compact}");
-    assert!(compact["omitted"].as_str().unwrap().contains("facts only dbt asserts"), "{compact}");
+    assert!(compact["omitted"].as_str().unwrap().contains("facts are structure"), "{compact}");
     let compact_size = compact.to_string().len();
 
     let (_, all) = session.call("ontology_entity", json!({ "id": "model.jaffle_ods.orders", "include": "all" })).await.unwrap();

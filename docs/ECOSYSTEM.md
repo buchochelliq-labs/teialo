@@ -42,23 +42,25 @@ a qualifier:
 Both follow the same rules: inference is labelled, missing evidence is
 uncertainty, a relationship is not lineage.
 
-**ODS → ontology (built).** Source kind `ods` runs
-`ods erd generate --all --format json --json` and reads the 1.0 JSON envelope
-with ODS's own `ods-erd` types (pinned to the ODS release tag). Nothing in dbt's
-artifacts is re-parsed here.
+**ODS → ontology (built).** A script outside Teialo's core,
+[`ods_source.py`](../examples/opendatasuite), runs
+`ods erd generate --all --format json --json`, reads the 1.0 JSON envelope and
+prints it as a `command` source's records. Nothing in dbt's artifacts is re-parsed
+here. When ODS adopts Teialo, it can provide this itself.
 
 ```toml
 [[source]]
 id = "dbt"
 layer = "repository"
-kind = "ods"
-target_dir = "target"      # optional; ODS's defaults otherwise
-infer = false              # include naming-convention keys as `inferred`
+kind = "command"
+command = ["python3", "tools/ods_source.py"]   # --target-dir, --infer, … are optional
+role = "structure"
 ```
 
 **Agents use both servers.** `teialo mcp` and `ods mcp` run side by side; the
-`ontology-grounding` skill routes structure, lineage and impact to ODS and
-meaning and agreement to the ontology, passing ids unchanged.
+`ontology-grounding` skill covers meaning and agreement, and the `opendatasuite` skill
+(from `teialo init --extension`) routes structure, lineage and impact to ODS, passing
+ids unchanged.
 
 **Ontology → ODS (proposed).** ODS would read the ontology through a
 provider behind an SDK contract, so its dashboard, `ods_find_data`,

@@ -43,7 +43,16 @@ layer = "repository"
 kind = "command"
 command = ["python", "export.py"]
 authority = "declared"      # for records that give none; default: observed
+role = "structure"          # what the facts are to readers; default: team
 ```
+
+| `role` | For |
+|---|---|
+| `team` | The team's own facts. |
+| `structure` | What another tool serves in full, such as a project's columns and keys. Left out of the digest and, by default, of agents' answers. |
+| `background` | Prose about the facts. Not in the digest, and synced after the other sources. |
+
+[`examples/opendatasuite`](../examples/opendatasuite) is a complete source in Python.
 
 `teialo sync` runs the command in the workspace root and reads JSON lines from its
 standard output. An exit code other than 0 fails the sync and shows standard error.
@@ -115,3 +124,35 @@ shaped like the OpenDataSuite source. Both are tested.
 `SourceKind::local_settings()` lists the settings a person may override in
 `.teialo/local.toml`. One named `command` is then their own choice and needs no
 trust, so do not use that name for anything else.
+
+## Agent setup
+
+A tool that agents should use next to Teialo, often the one behind a source, can have
+its own MCP server, skill and instructions. An extension file names them, and
+`teialo init` adds them to each agent's setup:
+
+```sh
+teialo init --agents claude-code,copilot --extension path/to/agents.toml
+```
+
+```toml
+name = "catalog"                 # lowercase letters, digits and -; names the skill's folder
+instructions = "For table owners, use the `catalog` MCP server."
+skill = "SKILL.md"               # optional; relative to this file
+
+[mcp_servers.catalog]            # optional; any number
+command = "catalog"
+args = ["mcp"]
+```
+
+| Agent | Gets |
+|---|---|
+| Claude Code | The servers in `.mcp.json`, the skill in `.claude/skills/<name>/`, the instructions in `CLAUDE.md` |
+| Copilot | The servers in `.vscode/mcp.json` and in the modelling agent's tools, the skill in `.github/skills/<name>/`, the instructions in `.github/copilot-instructions.md` |
+| Generic | The instructions and the servers' commands in `AGENTS.md` |
+
+Give `--extension` once per file. Servers already configured are kept, and an
+extension's parts stay when `teialo init` is run again without it. Agents start these
+commands, so read an extension before you use it.
+[`examples/opendatasuite/agents.toml`](../examples/opendatasuite/agents.toml) is one in
+use.
