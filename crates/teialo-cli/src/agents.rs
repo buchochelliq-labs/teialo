@@ -156,14 +156,31 @@ fn write(path: &Path, text: &str) -> Result<()> {
 }
 
 /// Teialo's section of an instructions file, then each extension's own. An
-/// extension's stays when `init` is run again without it.
-fn write_instructions(path: &Path, body: &str, extensions: &[Extension]) -> Result<()> {
+/// extension's stays when `init` is run again without it, so what `section`
+/// makes of an extension must not be needed in `body`.
+fn write_instructions(path: &Path, body: &str, extensions: &[Extension], section: impl Fn(&Extension) -> String) -> Result<()> {
     upsert_section(path, BEGIN, END, body)?;
     for extension in extensions {
         let begin = format!("<!-- teialo:begin:{} (written by `teialo init --agents`; edits inside are replaced) -->", extension.name);
-        upsert_section(path, &begin, &format!("<!-- teialo:end:{} -->", extension.name), &extension.instructions)?;
+        upsert_section(path, &begin, &format!("<!-- teialo:end:{} -->", extension.name), &section(extension))?;
     }
     Ok(())
+}
+
+/// An extension's instructions, for an agent whose MCP config lists its servers.
+fn instructions(extension: &Extension) -> String {
+    extension.instructions.clone()
+}
+
+/// An extension's instructions and how to start its MCP servers, for agents
+/// without an MCP config to list them.
+fn instructions_with_servers(extension: &Extension) -> String {
+    let commands: Vec<String> =
+        extension.mcp_servers.values().map(|s| format!("`{}`", [std::slice::from_ref(&s.command), &s.args].concat().join(" "))).collect();
+    match commands.len() {
+        0 => extension.instructions.clone(),
+        _ => format!("{}\n\nMCP servers (stdio): {}.", extension.instructions.trim(), commands.join(", ")),
+    }
 }
 
 /// Teialo's skills and the extensions', under `dir`; returns the files written.
@@ -222,7 +239,7 @@ pub fn setup(root: &Path, agent: Agent, digest: &str, extensions: &[Extension]) 
             written.extend(write_skills(root, ".claude/skills", extensions)?);
             // CLAUDE.md imports the digest; a teammate who has not synced yet
             // simply has no file to import.
-            write_instructions(&root.join("CLAUDE.md"), &format!("{pointer}\n\n@{digest}"), extensions)?;
+            write_instructions(&root.join("CLAUDE.md"), &format!("{pointer}\n\n@{digest}"), extensions, instructions)?;
             written.push("CLAUDE.md".into());
         }
         Agent::Copilot => {
@@ -233,19 +250,18 @@ pub fn setup(root: &Path, agent: Agent, digest: &str, extensions: &[Extension]) 
             write(&root.join(agent), &copilot_agent(existing.as_deref(), &servers))?;
             written.push(agent.into());
             written.extend(write_skills(root, ".github/skills", extensions)?);
-            write_instructions(&root.join(".github/copilot-instructions.md"), &format!("{pointer} Read it before answering."), extensions)?;
+            write_instructions(&root.join(".github/copilot-instructions.md"), &format!("{pointer} Read it before answering."), extensions, instructions)?;
             written.push(".github/copilot-instructions.md".into());
         }
         Agent::Generic => {
-            let commands: Vec<String> = servers.iter().map(|(_, s)| format!("`{}`", [std::slice::from_ref(&s.command), &s.args].concat().join(" "))).collect();
             write_instructions(
                 &root.join("AGENTS.md"),
                 &format!(
-                    "{pointer} Read it before answering.\n\nMCP servers (stdio): {}. Without MCP, `teialo search`, \
-                     `teialo show <id>` and `teialo neighbors <id>` read the same facts.",
-                    commands.join(", ")
+                    "{pointer} Read it before answering.\n\nMCP server (stdio): `teialo mcp`. Without MCP, `teialo search`, \
+                     `teialo show <id>` and `teialo neighbors <id>` read the same facts."
                 ),
                 extensions,
+                instructions_with_servers,
             )?;
             written.push("AGENTS.md".into());
         }

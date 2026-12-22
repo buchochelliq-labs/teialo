@@ -148,9 +148,10 @@ paging.
 ## Agent boundary
 
 MCP tools are read-only except `ontology_propose`, which stores a pending
-proposal in machine-local state (`.teialo/`). Acceptance (`teialo proposals accept`)
-is a human CLI action. It appends a `reviewed` claim to the repository pack,
-with reviewer and proposal digest, for the person to commit. Results carry a
+proposal in machine-local state (`.teialo/`). Acceptance (`teialo proposals accept`,
+or `a` in `teialo proposals review`) is a human CLI action. It appends a
+`reviewed` claim to the repository pack, with reviewer and proposal digest, for
+the person to commit. Results carry a
 notice that text is untrusted evidence. Graph walks are bounded and report
 `truncated`.
 
@@ -176,7 +177,7 @@ budget) plus the skill text, which fits in an 8–16k window.
 
 ## Next
 
-1. Rich CLI on rs-rich; inferred facts only fill gaps; Oxigraph RDF export.
+1. Inferred facts only fill gaps; Oxigraph RDF export.
 2. Policy and naming (`teialo-policy`): standards as entities, template resolution, convention discovery.
 3. Catalog providers (Unity Catalog, OpenMetadata). Permission-scoped, on-demand
    catalog reads may need a "live source" path beside sync.

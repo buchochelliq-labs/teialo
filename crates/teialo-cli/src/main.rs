@@ -2,11 +2,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod agents;
+mod review;
+mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_workspace::proposals;
+use teialo_store::Store;
 use teialo_workspace::{SyncOptions, SyncOutcome, Workspace, now_rfc3339};
+use teialo_workspace::{compact, proposals};
 
 #[derive(Parser)]
 #[command(name = "teialo", version, about = "Layered, provenance-preserving ontology for agents")]
@@ -59,6 +62,9 @@ enum Command {
         id: String,
         #[arg(long)]
         as_of: Option<String>,
+        /// Print JSON on a terminal too (output that is piped always is).
+        #[arg(long)]
+        json: bool,
     },
     /// Show relationships around an entity.
     Neighbors {
@@ -67,6 +73,9 @@ enum Command {
         depth: usize,
         #[arg(long, default_value_t = 50)]
         max_edges: usize,
+        /// Print JSON on a terminal too (output that is piped always is).
+        #[arg(long)]
+        json: bool,
     },
     /// Print a compact Markdown digest of the team's agreed context for agents,
     /// or write it to a file (for example a skill reference or AGENTS.md).
@@ -134,6 +143,13 @@ enum WikiAction {
 enum ProposalAction {
     /// List pending proposals.
     List,
+    /// Read pending proposals on one screen and accept or reject each
+    /// (needs a terminal).
+    Review {
+        /// Reviewer name recorded with accepted claims (defaults to git user.name).
+        #[arg(long)]
+        by: Option<String>,
+    },
     /// Accept a proposal: append it to the repository pack for you to commit.
     Accept {
         digest: String,
@@ -176,7 +192,11 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
             // Agents are pointed where `teialo sync` actually writes.
             Some(Some(path)) => path.to_string(),
             Some(None) => {
-                eprintln!("warning: [context] in {} has no `path`, so `teialo sync` writes no digest; add path = {:?}", config.display(), agents::DIGEST_PATH);
+                ui::warning(&format!(
+                    "[context] in {} has no `path`, so `teialo sync` writes no digest; add path = {:?}",
+                    config.display(),
+                    agents::DIGEST_PATH
+                ));
                 agents::DIGEST_PATH.to_string()
             }
         };
@@ -197,12 +217,12 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
     std::fs::create_dir_all(root.join(".ontology"))?;
     std::fs::write(&config, text)?;
     let ignored = teialo_workspace::local::ignore_state_dir(root)?;
-    println!(
+    done(&format!(
         "Created {} and .ontology/.{} Commit them, then run `teialo sync`.",
         config.display(),
         if ignored { " Added .teialo/ to .gitignore." } else { "" }
-    );
-    println!("Each person runs `teialo sync` on their own machine; synced facts stay in .teialo/ and are never committed.");
+    ));
+    note("Each person runs `teialo sync` on their own machine; synced facts stay in .teialo/ and are never committed.");
     connect_agents(root, &agents, agents::DIGEST_PATH, &extensions)
 }
 
@@ -217,10 +237,76 @@ fn context_section() -> String {
 fn connect_agents(root: &std::path::Path, agents: &[agents::Agent], digest: &str, extensions: &[agents::Extension]) -> Result<()> {
     for agent in agents {
         let written = agents::setup(root, *agent, digest, extensions)?;
-        println!("Connected {agent:?}: {}. Commit them.", written.join(", "));
+        done(&format!("Connected {agent:?}: {}. Commit them.", written.join(", ")));
     }
     if !agents.is_empty() {
-        println!("Each person runs `teialo sync` to write their digest to {digest}.");
+        note(&format!("Each person runs `teialo sync` to write their digest to {digest}."));
+    }
+    Ok(())
+}
+
+/// Something the command did.
+fn done(text: &str) {
+    ui::line("green", "✓", text, text);
+}
+
+/// What to know or do next.
+fn note(text: &str) {
+    ui::line("dim", "·", text, text);
+}
+
+/// The proposals waiting for a decision, each with what the ontology says now.
+fn pending(workspace: &Workspace, store: &dyn Store) -> Result<Vec<ui::Pending>> {
+    let schema = workspace.schema(store)?;
+    proposals::pending(store)?
+        .into_iter()
+        .map(|(digest, request)| {
+            let view = workspace.resolver(None).resolve_entity(&request.subject, &store.records_about(&request.subject)?, &schema);
+            let current = view.property(&request.predicate).map(|p| match &p.conflict {
+                Some(conflict) => &conflict.candidates,
+                None => &p.values,
+            });
+            let current = current.into_iter().flatten().map(|v| format!("{} {}", compact::object(&v.object), compact::sources(v))).collect();
+            let warnings = proposals::check_vocabulary(store, &request)?.warnings;
+            Ok(ui::Pending { digest, request, current, warnings })
+        })
+        .collect()
+}
+
+/// `teialo proposals review`: the screen, then what is left to do.
+fn review(workspace: Workspace, mut store: Box<dyn Store>, by: Option<String>) -> Result<()> {
+    use std::io::IsTerminal;
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        bail!("`teialo proposals review` needs a terminal; use `teialo proposals list`, `accept` and `reject`");
+    }
+    let waiting = pending(&workspace, &*store)?;
+    if waiting.is_empty() {
+        done("No pending proposals.");
+        return Ok(());
+    }
+    let log = std::rc::Rc::new(std::cell::RefCell::new((Vec::<String>::new(), 0usize)));
+    let decided = log.clone();
+    let decide = move |digest: &str, decision: review::Decision| -> Result<()> {
+        match decision {
+            review::Decision::Accept => {
+                // Asked for here, so a missing name does not stop a rejection.
+                let path = proposals::accept(&workspace, &mut *store, digest, &reviewer(by.clone())?)?;
+                decided.borrow_mut().0.push(path);
+            }
+            review::Decision::Reject => {
+                proposals::reject(&*store, digest)?;
+                decided.borrow_mut().1 += 1;
+            }
+        }
+        Ok(())
+    };
+    review::app(waiting, Box::new(decide)).run()?;
+    let (accepted, rejected) = &*log.borrow();
+    if let Some(path) = accepted.first() {
+        done(&format!("Accepted {}. Review and commit {path}.", accepted.len()));
+    }
+    if *rejected > 0 {
+        done(&format!("Rejected {rejected}."));
     }
     Ok(())
 }
@@ -241,25 +327,31 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if teialo_workspace::local::state_dir_ignored(&workspace.root) == Some(false) {
-        eprintln!(
-            "warning: .teialo/ is not git-ignored. It holds facts synced with your own access; add `.teialo/` to .gitignore so they are never committed."
-        );
+        ui::warning(".teialo/ is not git-ignored. It holds facts synced with your own access; add `.teialo/` to .gitignore so they are never committed.");
     }
     let mut store = workspace.open_store()?;
     match cli.command {
         Command::Sync { locked, only } => {
             let reports = workspace.sync(&mut store, &SyncOptions { locked, only: (!only.is_empty()).then_some(only) })?;
             let mut failed = false;
+            let console = ui::stdout();
+            let mut synced = Vec::new();
             for report in reports {
                 match report.outcome {
+                    SyncOutcome::Synced { version, records } if console.is_some() => {
+                        synced.push((report.source_id, records, version.unwrap_or_default()));
+                    }
                     SyncOutcome::Synced { version, records } => {
                         println!("synced  {:<16} {records:>6} records  {}", report.source_id, version.unwrap_or_default())
                     }
                     SyncOutcome::Failed { error } => {
                         failed = true;
-                        eprintln!("FAILED  {:<16} {error} (previous generation kept)", report.source_id);
+                        ui::message("bold red", "FAILED ", &format!("{:<16} {error} (previous generation kept)", report.source_id));
                     }
                 }
+            }
+            if let Some(console) = console.filter(|_| !synced.is_empty()) {
+                console.print(&ui::synced(&synced));
             }
             // Sources that failed keep their previous generation, so the
             // digest still reflects the best facts available.
@@ -272,11 +364,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                     std::fs::create_dir_all(dir)?;
                 }
                 std::fs::write(&target, digest)?;
-                println!("wrote   digest           {path}");
+                ui::line("green", "✓", &format!("Wrote the digest to {path}"), &format!("wrote   digest           {path}"));
             }
             return Ok(if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS });
         }
         Command::Status => {
+            if let Some(console) = ui::stdout() {
+                ui::print(&console, ui::status(&store.sources()?, &workspace.disabled, proposals::pending(&*store)?.len(), console.width()));
+                return Ok(ExitCode::SUCCESS);
+            }
             for s in store.sources()? {
                 println!(
                     "{:<16} {:<10} {:<8} {:>6} records  synced {}  {}",
@@ -295,18 +391,35 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             println!("External facts reflect this machine's last sync; teammates sync independently.");
         }
         Command::Search { query, limit } => {
-            for hit in store.search(&query, limit)? {
+            let hits = store.search(&query, limit)?;
+            if let Some(console) = ui::stdout() {
+                if hits.is_empty() {
+                    note(&format!("Nothing matches `{query}`."));
+                    return Ok(ExitCode::SUCCESS);
+                }
+                let (resolver, schema) = (workspace.resolver(Some(now_rfc3339())), workspace.schema(&*store)?);
+                let rows = hits.into_iter().map(|hit| {
+                    let view = resolver.resolve_entity(&hit.id, &store.records_about(&hit.id)?, &schema);
+                    Ok((hit.id, compact::summary(&view), hit.score))
+                });
+                console.print(&ui::search(&rows.collect::<Result<Vec<_>>>()?));
+                return Ok(ExitCode::SUCCESS);
+            }
+            for hit in hits {
                 println!("{:<40} {:.2}", hit.id, hit.score);
             }
         }
-        Command::Show { id, as_of } => {
+        Command::Show { id, as_of, json } => {
             let mut records = store.records_about(&id)?;
             if records.is_empty() {
                 bail!("no records about `{id}`");
             }
             records.extend(proposals::pending_records(&store, &id)?);
             let view = workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339))).resolve_entity(&id, &records, &workspace.schema(&store)?);
-            print_json(&view)?;
+            match ui::stdout().filter(|_| !json) {
+                Some(console) => console.print(&ui::entity(&view)),
+                None => print_json(&view)?,
+            }
         }
         Command::Context { max_chars, fixed_issues, style, expand_for, out } => {
             use teialo_workspace::digest::{DigestOptions, DigestStyle, FULL_MAX_CHARS, INDEX_MAX_CHARS};
@@ -322,18 +435,31 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             match out {
                 Some(path) => {
                     std::fs::write(&path, &digest)?;
-                    println!("Wrote {} characters of context to {}", digest.len(), path.display());
+                    done(&format!("Wrote {} characters of context to {}", digest.len(), path.display()));
                 }
                 None => print!("{digest}"),
             }
         }
-        Command::Neighbors { id, depth, max_edges } => print_json(&store.neighbors(&id, depth, max_edges)?)?,
+        Command::Neighbors { id, depth, max_edges, json } => {
+            let around = store.neighbors(&id, depth, max_edges)?;
+            match ui::stdout().filter(|_| !json) {
+                Some(console) => console.print(&ui::neighbors(&around)),
+                None => print_json(&around)?,
+            }
+        }
         Command::Trust { source } => match workspace.trust(&source)? {
-            Some(command) => println!("Trusted `{source}` to run {command:?} on this machine. A change to this command in teialo.toml needs trusting again."),
-            None => println!("`{source}` runs no command from teialo.toml; nothing to trust."),
+            Some(command) => {
+                done(&format!("Trusted `{source}` to run {command:?} on this machine. A change to this command in teialo.toml needs trusting again."))
+            }
+            None => note(&format!("`{source}` runs no command from teialo.toml; nothing to trust.")),
         },
         Command::Proposals { action } => match action {
+            ProposalAction::Review { by } => review(workspace, store, by)?,
             ProposalAction::List => {
+                if let Some(console) = ui::stdout() {
+                    ui::print(&console, ui::proposals(&pending(&workspace, &*store)?));
+                    return Ok(ExitCode::SUCCESS);
+                }
                 for (digest, request) in proposals::pending(&store)? {
                     println!(
                         "{digest}\n  {} {} {}\n  rationale: {}",
@@ -349,11 +475,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
             ProposalAction::Accept { digest, by } => {
                 let path = proposals::accept(&workspace, &mut store, &digest, &reviewer(by)?)?;
-                println!("Accepted. Review and commit {path}.");
+                done(&format!("Accepted. Review and commit {path}."));
             }
             ProposalAction::Reject { digest } => {
                 proposals::reject(&store, &digest)?;
-                println!("Rejected {digest}.");
+                done(&format!("Rejected {digest}."));
             }
         },
         Command::Wiki { action: WikiAction::Build { dir, check } } => {
@@ -367,14 +493,14 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             for path in &changes.removed {
                 println!("{verb:<12} {path}");
             }
-            println!(
+            done(&format!(
                 "{} pages in {}: {} changed, {} removed, {} unchanged",
                 files.len(),
                 dir.display(),
                 changes.written.len(),
                 changes.removed.len(),
                 changes.unchanged
-            );
+            ));
             if check && !changes.is_empty() {
                 eprintln!("{} is out of date: run `teialo wiki build {}`", dir.display(), dir.display());
                 return Ok(ExitCode::FAILURE);
@@ -390,7 +516,7 @@ async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            ui::message("bold red", "error:", &format!("{e:#}"));
             ExitCode::FAILURE
         }
     }

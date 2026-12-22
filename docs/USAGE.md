@@ -93,9 +93,18 @@ don't commit it unless your team chooses to), stays within a size budget
 A person reviews proposals:
 
 ```sh
+teialo proposals review            # read, accept and reject them on one screen
 teialo proposals list
 teialo proposals accept <digest>   # appends to .ontology/accepted.yaml; you commit it
+teialo proposals reject <digest>
 ```
+
+On a terminal the commands draw tables, trees and colour with
+[rs-rich](https://github.com/buchochelliq-labs/rs-rich-cli), and `review` is a
+full-screen app on its intuiTUIve framework. Output that is piped or redirected
+stays plain text without styling, and `show` and `neighbors` print JSON there
+(`--json` prints it on a terminal too). `NO_COLOR` turns colour off. Control
+characters in a fact or a proposal are shown as `�`, never sent to the terminal.
 
 In CI, `teialo sync --locked` uses the commits pinned in `teialo.lock`.
 
