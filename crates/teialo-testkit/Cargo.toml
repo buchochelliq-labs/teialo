@@ -26,6 +26,7 @@ serde_json.workspace = true
 serde_norway.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+toml.workspace = true
 
 [[test]]
 name = "llm_episode"

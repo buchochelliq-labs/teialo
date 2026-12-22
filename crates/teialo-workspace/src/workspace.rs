@@ -1,17 +1,15 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use teialo_core::{Layer, Record, ResolutionMode, Resolver, Schema, Source, vocab};
+use teialo_core::{Layer, Record, ResolutionMode, Resolver, Schema, SourceInfo, vocab};
 use teialo_store::{SourceState, Store, StoreError};
 
-use crate::command::CommandSource;
-use crate::config::{CONFIG_FILE, Config, SourceConfig, SourceKind};
-use crate::git::GitSource;
+use crate::config::{CONFIG_FILE, Config, SourceConfig};
+use crate::kinds::{ConfiguredSource, SourceContext, SourceKinds, SourceRole};
 use crate::local::{LocalConfig, Trust, TrustedCommand};
 use crate::lock::{Lock, LockedSource};
-use crate::pack::PackSource;
-use crate::wiki::{LinkIndex, WikiSource};
 
 /// Directory, relative to the workspace root, for machine-local state.
 pub const STATE_DIR: &str = ".teialo";
@@ -39,6 +37,8 @@ pub struct Workspace {
     pub config: Config,
     /// Sources disabled on this machine. Their lock entries are kept.
     pub disabled: Vec<String>,
+    /// The configured sources, by id.
+    sources: BTreeMap<String, Box<dyn ConfiguredSource>>,
     /// Sources whose command was set in `.teialo/local.toml`.
     own_commands: Vec<String>,
     /// Opens the store; `None` for the default, a file in the state directory.
@@ -77,35 +77,28 @@ pub struct SyncReport {
 }
 
 impl Workspace {
+    /// Load `root`'s `teialo.toml`, with the built-in source kinds.
     pub fn load(root: impl Into<PathBuf>) -> Result<Self> {
+        Self::load_with(root, &SourceKinds::default())
+    }
+
+    /// [`Workspace::load`], with the source kinds in `kinds`.
+    pub fn load_with(root: impl Into<PathBuf>, kinds: &SourceKinds) -> Result<Self> {
         let root = root.into();
         let path = root.join(CONFIG_FILE);
         let text = std::fs::read_to_string(&path).map_err(|e| WorkspaceError::Config(format!("cannot read {}: {e}", path.display())))?;
-        let shared: Config = toml::from_str(&text).map_err(|e| WorkspaceError::Config(format!("{}: {e}", path.display())))?;
-        Self { root: root.clone(), config: shared.clone(), disabled: Vec::new(), own_commands: Vec::new(), store_opener: None }.validate()?;
-        let mut config = shared;
-        let applied = LocalConfig::read(&root)?.apply(&mut config)?;
-        let workspace = Self { root, config, disabled: applied.disabled, own_commands: applied.own_commands, store_opener: None };
-        workspace.validate()?;
-        Ok(workspace)
-    }
-
-    fn validate(&self) -> Result<()> {
-        let mut seen = std::collections::HashSet::new();
-        for source in &self.config.sources {
-            if source.id.is_empty() || !source.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-                return Err(WorkspaceError::Config(format!("source id `{}` must be non-empty ASCII letters, digits, - or _", source.id)));
-            }
-            if !seen.insert(&source.id) {
-                return Err(WorkspaceError::Config(format!("duplicate source id `{}`", source.id)));
-            }
+        let mut config: Config = toml::from_str(&text).map_err(|e| WorkspaceError::Config(format!("{}: {e}", path.display())))?;
+        validate(&config)?;
+        let applied = LocalConfig::read(&root)?.apply(&mut config, kinds)?;
+        validate(&config)?;
+        // After local.toml: a source of a kind this machine lacks can be disabled.
+        let mut sources = BTreeMap::new();
+        for source in &config.sources {
+            let invalid = |e: String| WorkspaceError::Config(format!("{}: source `{}`: {e}", path.display(), source.id));
+            let kind = kinds.get(&source.kind).map_err(|e| invalid(e.to_string()))?;
+            sources.insert(source.id.clone(), kind.configure(&source.settings).map_err(invalid)?);
         }
-        for id in &self.config.resolution.priority {
-            if !seen.contains(id) {
-                return Err(WorkspaceError::Config(format!("resolution priority names unknown source `{id}`")));
-            }
-        }
-        Ok(())
+        Ok(Self { root, config, disabled: applied.disabled, sources, own_commands: applied.own_commands, store_opener: None })
     }
 
     pub fn state_dir(&self) -> PathBuf {
@@ -156,25 +149,32 @@ impl Workspace {
         Ok(Schema::resolve(&records, &self.resolver(None)))
     }
 
+    /// What `id`'s facts are to readers; `None` if it is not configured.
+    pub fn source_role(&self, id: &str) -> Option<SourceRole> {
+        self.sources.get(id).map(|s| s.role())
+    }
+
+    /// Ids of the configured sources with `role`.
+    pub fn sources_with_role(&self, role: SourceRole) -> BTreeSet<String> {
+        self.sources.iter().filter(|(_, s)| s.role() == role).map(|(id, _)| id.clone()).collect()
+    }
+
+    fn configured(&self, id: &str) -> Result<&dyn ConfiguredSource> {
+        self.sources.get(id).map(|s| &**s).ok_or_else(|| WorkspaceError::Config(format!("unknown source `{id}`")))
+    }
+
     /// Directory of a local pack source.
     pub fn pack_dir(&self, source: &SourceConfig) -> Option<PathBuf> {
-        match &source.kind {
-            SourceKind::Pack { path } => Some(self.root.join(path)),
-            _ => None,
-        }
+        Some(self.root.join(self.sources.get(&source.id)?.pack_dir()?))
     }
 
     /// The command a source would run that needs this person's trust, if any.
-    /// The built-in `ods` default and commands set in `.teialo/local.toml` need none.
+    /// Commands set in `.teialo/local.toml` need none.
     pub fn command_needing_trust(&self, source: &SourceConfig) -> Option<Vec<String>> {
         if self.own_commands.contains(&source.id) {
             return None;
         }
-        match &source.kind {
-            SourceKind::Command { command, .. } => Some(command.clone()),
-            SourceKind::Ods { command, .. } if command.as_slice() != ["ods"] => Some(command.clone()),
-            _ => None,
-        }
+        self.sources.get(&source.id)?.command()
     }
 
     /// Record that this person allows `source_id` to run its current command.
@@ -202,59 +202,6 @@ impl Workspace {
         Ok(())
     }
 
-    /// A path from `teialo.toml`: relative to the workspace root, or to the
-    /// home directory with a leading `~/` (where llm-wiki keeps its hub).
-    pub fn resolve_path(&self, path: &str) -> PathBuf {
-        match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
-            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
-            _ => self.root.join(path),
-        }
-    }
-
-    /// Ids of the configured wiki sources.
-    pub fn wiki_sources(&self) -> std::collections::BTreeSet<String> {
-        self.config.sources.iter().filter(|s| matches!(s.kind, SourceKind::Wiki { .. })).map(|s| s.id.clone()).collect()
-    }
-
-    fn build(&self, store: &dyn Store, source: &SourceConfig, lock: Option<&Lock>, locked: bool) -> Result<Box<dyn Source>> {
-        Ok(match &source.kind {
-            SourceKind::Pack { path } => Box::new(PackSource::new(&source.id, source.layer, self.root.join(path))),
-            SourceKind::Git { url, rev, path } => {
-                let pinned = lock.and_then(|l| l.get(&source.id, url)).map(|l| l.commit.clone());
-                if locked && pinned.is_none() {
-                    return Err(WorkspaceError::Config(format!("source `{}` is not in teialo.lock; run `teialo sync` without --locked", source.id)));
-                }
-                Box::new(GitSource {
-                    id: source.id.clone(),
-                    layer: source.layer,
-                    url: url.clone(),
-                    rev: rev.clone(),
-                    path: path.clone(),
-                    checkout: self.state_dir().join("git").join(&source.id),
-                    pinned: if locked { pinned } else { None },
-                })
-            }
-            SourceKind::Ods { project_dir, target_dir, command, infer } => Box::new(teialo_ods::OdsSource {
-                id: source.id.clone(),
-                layer: source.layer,
-                command: command.clone(),
-                project_dir: self.root.join(project_dir),
-                target_dir: target_dir.as_ref().map(|t| self.root.join(t)),
-                infer: *infer,
-            }),
-            SourceKind::Wiki { path, authority } => Box::new(WikiSource {
-                id: source.id.clone(),
-                layer: source.layer,
-                dir: self.resolve_path(path),
-                authority: *authority,
-                index: LinkIndex::from_store(store, &self.wiki_sources())?,
-            }),
-            SourceKind::Command { command, authority } => {
-                Box::new(CommandSource { id: source.id.clone(), layer: source.layer, command: command.clone(), cwd: self.root.clone(), authority: *authority })
-            }
-        })
-    }
-
     /// Sync configured sources into `store`. A failing source keeps its previous
     /// generation and is reported; other sources continue.
     pub fn sync(&self, store: &mut dyn Store, options: &SyncOptions) -> Result<Vec<SyncReport>> {
@@ -262,29 +209,29 @@ impl Workspace {
         let mut new_lock = Lock { version: 1, sources: Vec::new() };
         let mut reports = Vec::new();
 
-        // Wiki sources go last: their links are matched against what the
-        // other sources hold after this sync.
-        let mut order: Vec<&SourceConfig> = self.config.sources.iter().filter(|s| !matches!(s.kind, SourceKind::Wiki { .. })).collect();
-        order.extend(self.config.sources.iter().filter(|s| matches!(s.kind, SourceKind::Wiki { .. })));
+        // Background goes last: its links are matched against what the other
+        // sources hold after this sync.
+        let (background, mut order): (Vec<&SourceConfig>, Vec<&SourceConfig>) =
+            self.config.sources.iter().partition(|s| self.source_role(&s.id) == Some(SourceRole::Background));
+        order.extend(background);
         for source in order {
+            let url = self.configured(&source.id)?.lock_url();
+            // Its pin so far, unless it was for another address.
+            let previous = url.and_then(|url| lock.as_ref()?.get(&source.id, url));
             let selected = options.only.as_ref().is_none_or(|only| only.contains(&source.id));
             if !selected {
-                if let Some(previous) = lock.as_ref().and_then(|l| l.get(&source.id, url_of(source))) {
-                    new_lock.sources.push(previous.clone());
-                }
+                new_lock.sources.extend(previous.cloned());
                 continue;
             }
-            let outcome = match self.sync_one(store, source, lock.as_ref(), options.locked) {
+            let outcome = match self.sync_one(store, source, previous, options.locked) {
                 Ok((version, records)) => {
-                    if let (SourceKind::Git { url, .. }, Some(commit)) = (&source.kind, &version) {
-                        new_lock.sources.push(LockedSource { id: source.id.clone(), url: url.clone(), commit: commit.clone() });
+                    if let (Some(url), Some(commit)) = (url, &version) {
+                        new_lock.sources.push(LockedSource { id: source.id.clone(), url: url.to_string(), commit: commit.clone() });
                     }
                     SyncOutcome::Synced { version, records }
                 }
                 Err(error) => {
-                    if let Some(previous) = lock.as_ref().and_then(|l| l.get(&source.id, url_of(source))) {
-                        new_lock.sources.push(previous.clone());
-                    }
+                    new_lock.sources.extend(previous.cloned());
                     SyncOutcome::Failed { error: error.to_string() }
                 }
             };
@@ -313,9 +260,19 @@ impl Workspace {
         Ok(reports)
     }
 
-    fn sync_one(&self, store: &mut dyn Store, config: &SourceConfig, lock: Option<&Lock>, locked: bool) -> Result<(Option<String>, usize)> {
+    fn sync_one(&self, store: &mut dyn Store, config: &SourceConfig, pin: Option<&LockedSource>, locked: bool) -> Result<(Option<String>, usize)> {
         self.check_trust(config)?;
-        let source = self.build(store, config, lock, locked)?;
+        let configured = self.configured(&config.id)?;
+        if locked && configured.lock_url().is_some() && pin.is_none() {
+            return Err(WorkspaceError::Config(format!("source `{}` is not in teialo.lock; run `teialo sync` without --locked", config.id)));
+        }
+        let source = configured.open(&SourceContext {
+            info: SourceInfo { id: config.id.clone(), kind: config.kind.clone(), layer: config.layer },
+            root: &self.root,
+            store,
+            background: &self.sources_with_role(SourceRole::Background),
+            pinned: pin.filter(|_| locked).map(|p| p.commit.clone()),
+        })?;
         let retrieved_at = now_rfc3339();
         let mut records = Vec::new();
         let mut cursor: Option<String> = None;
@@ -338,7 +295,7 @@ impl Workspace {
                 None => {
                     let state = SourceState {
                         source_id: config.id.clone(),
-                        kind: config.kind.name().into(),
+                        kind: config.kind.clone(),
                         layer: config.layer,
                         version: version.clone(),
                         synced_at: retrieved_at,
@@ -360,7 +317,7 @@ impl Workspace {
                 .config
                 .sources
                 .iter()
-                .find(|s| s.layer == Layer::Repository && matches!(s.kind, SourceKind::Pack { .. }))
+                .find(|s| s.layer == Layer::Repository && self.pack_dir(s).is_some())
                 .ok_or_else(|| WorkspaceError::Config("no repository-layer pack source to receive proposals".into()))?,
         };
         let dir = self.pack_dir(source).ok_or_else(|| WorkspaceError::Config(format!("proposal target `{}` must be a pack source", source.id)))?;
@@ -368,11 +325,23 @@ impl Workspace {
     }
 }
 
-fn url_of(source: &SourceConfig) -> &str {
-    match &source.kind {
-        SourceKind::Git { url, .. } => url,
-        _ => "",
+/// Source ids are usable and unique, and priorities name them.
+fn validate(config: &Config) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for source in &config.sources {
+        if source.id.is_empty() || !source.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(WorkspaceError::Config(format!("source id `{}` must be non-empty ASCII letters, digits, - or _", source.id)));
+        }
+        if !seen.insert(&source.id) {
+            return Err(WorkspaceError::Config(format!("duplicate source id `{}`", source.id)));
+        }
     }
+    for id in &config.resolution.priority {
+        if !seen.contains(id) {
+            return Err(WorkspaceError::Config(format!("resolution priority names unknown source `{id}`")));
+        }
+    }
+    Ok(())
 }
 
 /// Convenience for tests and tools: does `root` contain an `teialo.toml`?

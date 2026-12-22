@@ -18,7 +18,7 @@ use teialo_workspace::compact;
 use teialo_workspace::issues::{self, Scope};
 use teialo_workspace::proposals::{self, Proposal, ProposalRequest};
 use teialo_workspace::wiki;
-use teialo_workspace::{Workspace, now_rfc3339};
+use teialo_workspace::{SourceRole, Workspace, now_rfc3339};
 
 mod overview;
 mod path;
@@ -346,7 +346,7 @@ impl OntologyServer {
 
     /// Wiki articles about `id`, one line each: id, title, summary and source.
     fn background(workspace: &Workspace, store: &dyn Store, id: &str) -> Result<Vec<String>, String> {
-        let wikis = workspace.wiki_sources();
+        let wikis = workspace.sources_with_role(SourceRole::Background);
         let mut lines = Vec::new();
         for edge in store.edges_of(id).map_err(err)? {
             if edge.predicate != wiki::ABOUT || edge.object != id || !edge.sources.iter().any(|p| wikis.contains(&p.source_id)) {
@@ -369,7 +369,7 @@ impl OntologyServer {
 
     /// `include`, or by default the team's facts when ODS can serve the rest.
     fn include(workspace: &Workspace, include: Option<Include>) -> Include {
-        include.unwrap_or(if compact::has_ods_source(workspace) { Include::Team } else { Include::All })
+        include.unwrap_or(if compact::has_structure_source(workspace) { Include::Team } else { Include::All })
     }
 }
 

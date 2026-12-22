@@ -18,6 +18,8 @@ move onto Teialo later.
 | Agent instruction markers | `<!-- onto:begin -->` / `<!-- onto:end -->` in `AGENTS.md` and `CLAUDE.md` | `<!-- teialo:begin -->` / `<!-- teialo:end -->` | The new name. | #3 |
 | Generated wiki pages | `generated_by: "onto wiki build"` | `generated_by: "teialo wiki build"` | The new name. A `wiki` source skips pages from either, so ODS's generated wiki is never read back as evidence. | #3 |
 | Storage | `Store`, a concrete SQLite type | `Store`, a trait, with `SqliteStore` (feature `sqlite`, on by default) and `MemoryStore`. `Workspace::open_store` returns `Box<dyn Store>`, functions take `&dyn Store`, and `StoreError::Sqlite` is now `StoreError::Backend`. The database file is unchanged. | Open backends, and use in-process without files. | #4 |
+| Source kinds | A closed enum, `SourceKind`, matched throughout | A registry, `SourceKinds`, of `SourceKind` implementations (`Workspace::load_with`). `SourceConfig` has `kind: String` and `settings`. `teialo.toml` is unchanged. | Sources can be added without changing Teialo. | #5 |
+| `command` output | JSON-lines records | The same, with an optional first line giving the protocol and snapshot version | A documented, versioned format for plugins in other languages. | #5 |
 | `teialo-ods` | part of the core workspace | still in the workspace, to be removed | Kept for now so the imported tests keep passing; leaves the core in #6. | #6 |
 
 ## Kept on purpose

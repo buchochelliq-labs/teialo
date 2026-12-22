@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use teialo_core::{Authority, Layer, ResolutionMode};
+use teialo_core::{Layer, ResolutionMode};
 
 pub const CONFIG_FILE: &str = "teialo.toml";
 
@@ -49,91 +49,16 @@ pub struct ContextConfig {
     pub max_chars: Option<usize>,
 }
 
+/// A `[[source]]` table.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceConfig {
     pub id: String,
     pub layer: Layer,
+    /// Name of a registered kind: see [`crate::kinds`].
+    pub kind: String,
+    /// The kind's own settings: everything else in the table.
     #[serde(flatten)]
-    pub kind: SourceKind,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum SourceKind {
-    /// A pack directory, relative to the workspace root.
-    Pack { path: String },
-    /// A pack inside a git repository. `teialo.lock` pins the commit.
-    Git {
-        url: String,
-        #[serde(default = "default_rev")]
-        rev: String,
-        #[serde(default = "default_path")]
-        path: String,
-    },
-    /// A dbt project as OpenDataSuite understands it: assets, columns, keys and
-    /// relationships with ODS's evidence (`ods erd generate`).
-    Ods {
-        /// dbt project directory, relative to the workspace root.
-        #[serde(default = "default_path")]
-        project_dir: String,
-        /// dbt target directory, relative to the workspace root; ODS's default when unset.
-        #[serde(default)]
-        target_dir: Option<String>,
-        /// The `ods` executable (and leading arguments).
-        #[serde(default = "default_ods_command")]
-        command: Vec<String>,
-        /// Include naming-convention keys, recorded as `inferred`.
-        #[serde(default)]
-        infer: bool,
-    },
-    /// A markdown wiki folder (an llm-wiki topic, an Obsidian vault or
-    /// `docs/`), relative to the workspace root. Its articles are background:
-    /// see [`crate::wiki`].
-    Wiki {
-        path: String,
-        /// `inferred` for LLM-compiled articles (the default), `declared` for
-        /// hand-written ones.
-        #[serde(default = "default_wiki_authority")]
-        authority: Authority,
-    },
-    /// Any provider: a command that prints JSON-lines records on stdout.
-    Command {
-        command: Vec<String>,
-        #[serde(default = "default_command_authority")]
-        authority: Authority,
-    },
-}
-
-impl SourceKind {
-    pub fn name(&self) -> &'static str {
-        match self {
-            SourceKind::Pack { .. } => "pack",
-            SourceKind::Git { .. } => "git",
-            SourceKind::Ods { .. } => "ods",
-            SourceKind::Wiki { .. } => "wiki",
-            SourceKind::Command { .. } => "command",
-        }
-    }
-}
-
-fn default_rev() -> String {
-    "main".into()
-}
-
-fn default_path() -> String {
-    ".".into()
-}
-
-fn default_ods_command() -> Vec<String> {
-    vec!["ods".into()]
-}
-
-fn default_wiki_authority() -> Authority {
-    Authority::Inferred
-}
-
-fn default_command_authority() -> Authority {
-    Authority::Observed
+    pub settings: toml::Table,
 }
 
 #[cfg(test)]
@@ -141,7 +66,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_all_source_kinds() {
+    fn keeps_each_sources_own_settings() {
         let config: Config = toml::from_str(
             r#"
             [resolution]
@@ -182,9 +107,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.resolution.mode, ResolutionMode::Preserve);
-        assert!(matches!(&config.sources[0].kind, SourceKind::Git { rev, .. } if rev == "main"));
-        assert!(matches!(&config.sources[2].kind, SourceKind::Ods { command, infer: false, project_dir, .. } if command == &["ods"] && project_dir == "."));
-        assert!(matches!(config.sources[3].kind, SourceKind::Command { authority: Authority::Observed, .. }));
-        assert!(matches!(config.sources[4].kind, SourceKind::Wiki { authority: Authority::Inferred, .. }));
+        assert_eq!(config.sources.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["git", "pack", "ods", "command", "wiki"]);
+        assert_eq!(
+            config.sources[0].settings,
+            toml::toml! { url = "https://example.com/ontology.git"
+            path = "packs/core" }
+        );
+        assert_eq!(config.sources[3].settings["command"].as_array().unwrap().len(), 2);
     }
 }

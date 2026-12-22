@@ -22,7 +22,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, SourceKind};
+use crate::config::Config;
+use crate::kinds::SourceKinds;
 use crate::workspace::{STATE_DIR, WorkspaceError};
 
 pub const LOCAL_CONFIG: &str = "local.toml";
@@ -35,20 +36,14 @@ pub struct LocalConfig {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct LocalSource {
     pub id: String,
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// Executable for `ods` and `command` sources.
-    #[serde(default)]
-    pub command: Option<Vec<String>>,
-    /// For `ods` sources.
-    #[serde(default)]
-    pub project_dir: Option<String>,
-    /// For `ods` sources.
-    #[serde(default)]
-    pub target_dir: Option<String>,
+    /// Settings to use here instead of the shared ones, where the source's kind
+    /// allows it ([`SourceKind::local_settings`](crate::kinds::SourceKind)).
+    #[serde(flatten)]
+    pub settings: toml::Table,
 }
 
 impl LocalConfig {
@@ -62,7 +57,7 @@ impl LocalConfig {
     }
 
     /// Apply to the shared config.
-    pub fn apply(self, config: &mut Config) -> Result<Applied, WorkspaceError> {
+    pub fn apply(self, config: &mut Config, kinds: &SourceKinds) -> Result<Applied, WorkspaceError> {
         let mut disabled = Vec::new();
         let mut own_commands = Vec::new();
         for local in self.sources {
@@ -73,35 +68,21 @@ impl LocalConfig {
                 .ok_or_else(|| WorkspaceError::Config(format!("{LOCAL_CONFIG} names unknown source `{}`", local.id)))?;
             if local.enabled == Some(false) {
                 disabled.push(local.id.clone());
+                // Its kind may not even be known here.
+                continue;
             }
-            let kind = source.kind.name();
-            let not_applicable = |field: &str| WorkspaceError::Config(format!("{LOCAL_CONFIG}: `{field}` does not apply to {kind} source `{}`", local.id));
-            match &mut source.kind {
-                SourceKind::Ods { project_dir, target_dir, command, .. } => {
-                    if let Some(c) = local.command {
-                        *command = c;
-                        own_commands.push(local.id.clone());
-                    }
-                    if let Some(p) = local.project_dir {
-                        *project_dir = p;
-                    }
-                    if local.target_dir.is_some() {
-                        *target_dir = local.target_dir;
-                    }
+            if local.settings.is_empty() {
+                continue;
+            }
+            let allowed = kinds.get(&source.kind)?.local_settings();
+            for (name, value) in local.settings {
+                if !allowed.contains(&name.as_str()) {
+                    return Err(WorkspaceError::Config(format!("{LOCAL_CONFIG}: `{name}` does not apply to {} source `{}`", source.kind, local.id)));
                 }
-                SourceKind::Command { command, .. } => {
-                    if local.project_dir.is_some() || local.target_dir.is_some() {
-                        return Err(not_applicable("project_dir/target_dir"));
-                    }
-                    if let Some(c) = local.command {
-                        *command = c;
-                        own_commands.push(local.id.clone());
-                    }
+                if name == "command" {
+                    own_commands.push(local.id.clone());
                 }
-                _ if local.command.is_some() || local.project_dir.is_some() || local.target_dir.is_some() => {
-                    return Err(not_applicable("command/project_dir/target_dir"));
-                }
-                _ => {}
+                source.settings.insert(name, value);
             }
         }
         config.sources.retain(|s| !disabled.contains(&s.id));
