@@ -2289,10 +2289,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "teialo-core",
  "teialo-store",
  "teialo-workspace",
  "tokio",

@@ -132,7 +132,7 @@ fn sync(workspace: &Workspace) -> Result<usize, String> {
     assert!(matches!(reports[1].outcome, SyncOutcome::Synced { .. }), "the other source is unaffected: {reports:?}");
     match &reports[0].outcome {
         SyncOutcome::Synced { records, .. } => Ok(*records),
-        SyncOutcome::Failed { error } => Err(error.clone()),
+        SyncOutcome::Failed { error, .. } => Err(error.clone()),
     }
 }
 

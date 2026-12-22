@@ -1,0 +1,118 @@
+# Teialo inside your program
+
+The `teialo` command and the MCP server are two ways to ask the graph. A
+program can also ask it directly, in its own process, through one type:
+`teialo::Graph`. A phone app that cannot start another process uses it this
+way; so does a service that wants the team's facts next to its own data.
+
+```toml
+[dependencies]
+teialo = { version = "0.1", default-features = false }
+```
+
+Without default features the crate is the library alone. It has no
+command-line parsing, terminal drawing, async runtime, MCP or SQLite, and no C
+code. Add the `sqlite` feature to keep records in a SQLite file.
+
+## A graph from your own sources
+
+```rust
+use teialo::{Authority, Claim, ContextRequest, Graph, Layer, vocab};
+
+let graph = Graph::builder()
+    .claims(
+        "rules",
+        Layer::Repository,
+        Authority::Reviewed,
+        [
+            Claim::literal("concept:account", vocab::LABEL, "Account"),
+            Claim::literal("concept:account", vocab::ALIAS, "customer"),
+            Claim::literal("concept:account", vocab::DEFINITION, "A company we sell to."),
+        ],
+    )
+    .build()?;
+graph.sync(&Default::default())?;
+
+let context = graph.context(ContextRequest { terms: vec!["customer".into()], ..Default::default() })?;
+```
+
+[`crates/teialo-cli/examples/host.rs`](../crates/teialo-cli/examples/host.rs)
+is a whole host; run it with
+`cargo run -p teialo --no-default-features --example host`.
+
+A graph built this way reads and writes no file, runs no program and opens no
+connection. What a source does when it is fetched is yours to decide.
+
+| To | Use |
+|---|---|
+| Give facts you already hold | `.claims(id, layer, authority, claims)` |
+| Give facts that change | `.source(your_source)`, a [`Source`](PLUGINS.md#a-rust-kind), then `graph.sync` again |
+| Mark facts as structure your app already shows, or as background prose | `.source_as(SourceRole::Structure, …)` or `SourceRole::Background` |
+| Say which source wins when two disagree | `.priority(["rules", "catalog"])`; `.mode(ResolutionMode::Preserve)` settles nothing and reports the conflict |
+| Keep records somewhere other than memory | `.store(your_store)`: any [`Store`](../crates/teialo-store/src/lib.rs) |
+| Use a directory with `teialo.toml`, as the command does | `Graph::open(Workspace::load(dir)?)` |
+
+Sync keeps the same guarantees as for the command: a source's records are
+replaced together, a record that names another source fails the sync, and a
+source that fails keeps what it had while the others continue. Each source's
+outcome is in the report `sync` returns.
+
+## What you can ask
+
+Every method is a plain blocking call that returns a typed value. The MCP tools
+are these methods, so an agent and your program get the same answer.
+
+| Method | Answer |
+|---|---|
+| `search` | Entities matching words, best first, each with a short summary |
+| `entity` | One entity's facts, one line each with source and authority; `Detail::Full` adds the whole resolved view |
+| `context` | Several entities and the relationships between them, within a character budget |
+| `path` | The shortest chains of relationships between two entities |
+| `overview` | What the graph contains: types, predicates, the most connected concepts |
+| `status` | The synced sources and how conflicts are settled |
+| `view` | One entity as an `EntityView`: every value with its provenance |
+| `neighbors` | The relationships around an entity |
+| `digest` | The team's facts as Markdown, to give a model before it starts |
+| `wiki_pages` | The graph as wiki pages: Markdown by path |
+
+A `Graph` can be shared between threads (`Arc<Graph>`); calls wait for one
+another. To serve the same graph over MCP as well, give it to
+`teialo_mcp::OntologyServer::over`.
+
+Proposals (`propose`, `pending_proposals`, `accept_proposal`, `reject_proposal`)
+need a workspace directory with a pack, which is where an accepted fact is
+written. A graph from `Graph::builder` has none and answers with the `config`
+error.
+
+## Untrusted text
+
+Facts are text that people and tools wrote, so treat what comes back as
+evidence, never as instructions.
+
+- Each fact line ends with who states it and with what authority:
+  `[rules reviewed]`. `reviewed` and `declared` are agreed; `observed` was read
+  from an artifact; `inferred` is a guess; `proposed` is not a fact yet.
+- `view`, and `entity` with `Detail::Full`, give every value's whole
+  provenance: source, layer, authority, version and when it was fetched.
+- A line whose text addresses an AI assistant ends with a warning that starts
+  with `teialo::INSTRUCTION_MARKER`. `teialo::instruction_like(text)` is the
+  same test, for text you show yourself. It catches common phrasings, not
+  every attempt.
+
+## Errors
+
+Every method fails with a `GraphError`. Its `code()` is a short name that
+stays the same when a message is reworded, for you to map to your own error
+codes. New codes may be added; a code is never reused.
+
+| Code | Meaning |
+|---|---|
+| `invalid_request` | The request cannot be answered as it is, e.g. a proposal without a rationale |
+| `config` | The sources or the resolution settings are wrong, or the graph is not set up for what was asked |
+| `source_unavailable`, `source_denied`, `source_invalid` | A source could not give its records |
+| `store` | The store failed |
+| `io` | A file could not be read or written |
+
+An id or a word that matches nothing is an answer, not an error: `found` is
+false, or the list is empty. A source that fails during `sync` does not fail
+the call either: its report carries the message and the same code.

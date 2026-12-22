@@ -64,5 +64,10 @@ jobs:
       # A host can embed the workspace and the MCP server without SQLite.
       - run: cargo clippy -p teialo-store -p teialo-workspace -p teialo-mcp --no-default-features --all-targets
       - run: "! cargo tree -p teialo-mcp --no-default-features -e normal | grep sqlite"
+      # The library a program embeds (#34) has no command line, async runtime,
+      # MCP or SQLite, and its example host runs.
+      - run: cargo clippy -p teialo --no-default-features --all-targets
+      - run: "! cargo tree -p teialo --no-default-features -e normal | grep -E 'sqlite|rmcp|tokio|clap|rs-rich'"
+      - run: cargo run -p teialo --no-default-features --example host
       # OpenDataSuite stays outside the core (#6).
       - run: "! cargo tree --workspace -e normal | grep -i ods-"

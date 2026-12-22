@@ -6,6 +6,7 @@ pub mod compact;
 pub mod config;
 pub mod digest;
 pub mod git;
+pub mod graph;
 pub mod issues;
 pub mod kinds;
 pub mod local;
@@ -17,5 +18,6 @@ pub mod wikibuild;
 pub mod workspace;
 
 pub use config::{Config, SourceConfig};
+pub use graph::{Graph, GraphBuilder, GraphError};
 pub use kinds::{SourceKind, SourceKinds, SourceRole};
-pub use workspace::{SyncOptions, SyncOutcome, SyncReport, Workspace, WorkspaceError, now_rfc3339};
+pub use workspace::{HostSource, SyncOptions, SyncOutcome, SyncReport, Workspace, WorkspaceError, now_rfc3339};

@@ -1,6 +1,6 @@
 [package]
 name = "teialo"
-description = "The `teialo` command: sync sources, inspect the ontology, review proposals, serve MCP"
+description = "A team ontology for coding agents: the `teialo` command, and the graph as a library"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,23 +9,37 @@ publish = true
 readme = "README.md"
 license.workspace = true
 
+[lib]
+name = "teialo"
+path = "src/lib.rs"
+
 [[bin]]
 name = "teialo"
 path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# The `teialo` command and the MCP server. Without it the crate is the library
+# alone, for a program that has Teialo inside it: no command-line parsing,
+# terminal drawing, async runtime or MCP.
+cli = ["sqlite", "dep:anyhow", "dep:clap", "dep:intuituive", "dep:rich", "dep:serde", "dep:serde_json", "dep:teialo-mcp", "dep:tokio", "dep:toml"]
+# Keep records in SQLite; without it they are in memory, or in the host's store.
+sqlite = ["teialo-store/sqlite", "teialo-workspace/sqlite"]
 
 [dependencies]
-anyhow.workspace = true
-clap.workspace = true
-intuituive.workspace = true
-rich.workspace = true
+anyhow = { workspace = true, optional = true }
+clap = { workspace = true, optional = true }
+intuituive = { workspace = true, optional = true }
+rich = { workspace = true, optional = true }
 teialo-core.workspace = true
-teialo-mcp.workspace = true
+teialo-mcp = { workspace = true, optional = true }
 teialo-store.workspace = true
-teialo-workspace = { workspace = true, features = ["sqlite"] }
-serde.workspace = true
-serde_json.workspace = true
-tokio.workspace = true
-toml.workspace = true
+teialo-workspace.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

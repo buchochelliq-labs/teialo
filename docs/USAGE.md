@@ -54,7 +54,8 @@ agent (it needs `teialo` on PATH):
 Prebuilt `teialo` binaries for Linux, macOS and Windows are attached to each
 [release](https://github.com/buchochelliq-labs/teialo/releases), and
 the crates are on crates.io (`teialo` and its libraries `teialo-core`, `teialo-store`,
-`teialo-workspace`, `teialo-mcp`). From a checkout, `cargo install --path
+`teialo-workspace`, `teialo-mcp`). A program can use `teialo` as a library, without
+the command: see [EMBEDDING.md](EMBEDDING.md). From a checkout, `cargo install --path
 crates/teialo-cli` installs `teialo` too.
 Releases follow the buchochelliq-labs standard,
 [rab, the Release Asset Bundle](https://github.com/buchochelliq-labs/release-asset-bundle):
@@ -156,9 +157,9 @@ fact, edit the source it cites.
 |---|---|
 | `crates/teialo-core` | Claims, provenance, authority, layers, the `Source` trait, conflict resolution |
 | `crates/teialo-store` | The `Store` interface (generations per source, search, bounded traversal, proposals), its in-memory and SQLite backends, and the conformance suite for backends |
-| `crates/teialo-workspace` | `teialo.toml`, pack format, git/pack/wiki/command sources, `teialo.lock`, sync, proposal review |
-| `crates/teialo-mcp` | MCP server (`rmcp`, stdio) |
-| `crates/teialo-cli` | The `teialo` binary |
+| `crates/teialo-workspace` | `teialo.toml`, pack format, git/pack/wiki/command sources, `teialo.lock`, sync, proposal review, and `Graph`: every question the command and the MCP server answer |
+| `crates/teialo-mcp` | MCP server (`rmcp`, stdio): each tool is a `Graph` method |
+| `crates/teialo-cli` | The `teialo` binary, and the `teialo` library for a program that has Teialo inside it ([EMBEDDING.md](EMBEDDING.md)) |
 | `crates/teialo-testkit` | Fixtures, scripted scenarios, replay, model-driven episodes |
 | `examples/opendatasuite` | OpenDataSuite as an external source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `packs/core` | The central pack: data-modelling vocabulary and example concepts |

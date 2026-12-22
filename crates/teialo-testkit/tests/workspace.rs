@@ -45,7 +45,7 @@ fn locked_sync_requires_a_lock_entry() {
     let workspace = fixture.workspace().unwrap();
     let mut store = workspace.open_store().unwrap();
     let reports = workspace.sync(&mut store, &SyncOptions { locked: true, only: None }).unwrap();
-    assert!(matches!(&reports[0].outcome, SyncOutcome::Failed { error } if error.contains("teialo.lock")));
+    assert!(matches!(&reports[0].outcome, SyncOutcome::Failed { error, .. } if error.contains("teialo.lock")));
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn a_broken_source_keeps_its_previous_generation() {
     let mut store = workspace.open_store().unwrap();
     let reports = workspace.sync(&mut store, &SyncOptions::default()).unwrap();
     let repo = reports.iter().find(|r| r.source_id == "repo").unwrap();
-    assert!(matches!(&repo.outcome, SyncOutcome::Failed { error } if error.contains("broken.yaml")));
+    assert!(matches!(&repo.outcome, SyncOutcome::Failed { error, .. } if error.contains("broken.yaml")));
     assert_eq!(label(&fixture, "concept:return").as_deref(), Some("Return"), "previous repo records are still served");
 }
 

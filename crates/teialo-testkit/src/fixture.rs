@@ -141,7 +141,7 @@ impl Fixture {
         }
         let mut store = workspace.open_store()?;
         for report in workspace.sync(&mut store, &SyncOptions::default())? {
-            if let SyncOutcome::Failed { error } = report.outcome {
+            if let SyncOutcome::Failed { error, .. } = report.outcome {
                 bail!("fixture source {} failed to sync: {error}", report.source_id);
             }
         }

@@ -146,7 +146,8 @@ fn invalid(message: impl Into<String>) -> WorkspaceError {
     WorkspaceError::Config(message.into())
 }
 
-fn validate(request: &ProposalRequest) -> Result<()> {
+/// Whether the request can be recorded at all.
+pub fn validate(request: &ProposalRequest) -> Result<()> {
     if request.subject.trim().is_empty() || request.predicate.trim().is_empty() {
         return Err(invalid("subject and predicate are required"));
     }

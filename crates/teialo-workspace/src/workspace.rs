@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use teialo_core::{Layer, Record, ResolutionMode, Resolver, Schema, SourceInfo, vocab};
+use teialo_core::{Layer, Page, Record, ResolutionMode, Resolver, Schema, Source, SourceError, SourceInfo, vocab};
 use teialo_store::{SourceState, Store, StoreError};
 
-use crate::config::{CONFIG_FILE, Config, SourceConfig};
+use crate::config::{CONFIG_FILE, Config, ResolutionConfig, SourceConfig};
 use crate::kinds::{ConfiguredSource, SourceContext, SourceKinds, SourceRole};
 use crate::local::{LocalConfig, Trust, TrustedCommand};
 use crate::lock::{Lock, LockedSource};
@@ -19,10 +19,29 @@ const MAX_PAGES: usize = 10_000;
 pub enum WorkspaceError {
     #[error("{0}")]
     Config(String),
+    /// A source could not give its records.
+    #[error(transparent)]
+    Source(#[from] SourceError),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl WorkspaceError {
+    /// A short name for the kind of error, which stays the same when the
+    /// message is reworded: `config`, `source_unavailable`, `source_denied`,
+    /// `source_invalid`, `store` or `io`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Config(_) => "config",
+            Self::Source(SourceError::Unavailable { .. }) => "source_unavailable",
+            Self::Source(SourceError::Denied { .. }) => "source_denied",
+            Self::Source(SourceError::Invalid { .. }) => "source_invalid",
+            Self::Store(_) => "store",
+            Self::Io(_) => "io",
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, WorkspaceError>;
@@ -32,6 +51,7 @@ pub fn now_rfc3339() -> String {
 }
 
 pub struct Workspace {
+    /// Where `teialo.toml` is. Empty for [`Workspace::hosted`], which has no files.
     pub root: PathBuf,
     /// Shared configuration with this machine's `.teialo/local.toml` applied.
     pub config: Config,
@@ -43,6 +63,40 @@ pub struct Workspace {
     own_commands: Vec<String>,
     /// Opens the store; `None` for the default, a file in the state directory.
     store_opener: Option<StoreOpener>,
+    /// Whether the workspace is a directory with `teialo.toml`, `teialo.lock`
+    /// and `.teialo/`. A hosted one reads and writes no file.
+    files: bool,
+}
+
+/// A source a host program passes to [`Workspace::hosted`].
+pub struct HostSource {
+    /// The id and layer every record of the source must carry. `kind` is a
+    /// name for people, shown in the status.
+    pub info: SourceInfo,
+    pub role: SourceRole,
+    pub source: Arc<dyn Source>,
+}
+
+impl ConfiguredSource for HostSource {
+    fn open(&self, _: &SourceContext) -> Result<Box<dyn Source>> {
+        Ok(Box::new(Shared(self.source.clone())))
+    }
+
+    fn role(&self) -> SourceRole {
+        self.role
+    }
+}
+
+struct Shared(Arc<dyn Source>);
+
+impl Source for Shared {
+    fn info(&self) -> SourceInfo {
+        self.0.info()
+    }
+
+    fn fetch(&self, cursor: Option<&str>) -> std::result::Result<Page, SourceError> {
+        self.0.fetch(cursor)
+    }
 }
 
 /// Opens a workspace's store; see [`Workspace::with_store_opener`].
@@ -66,6 +120,8 @@ pub enum SyncOutcome {
     /// The previous generation is kept (stale-on-error).
     Failed {
         error: String,
+        /// [`WorkspaceError::code`] of the error.
+        code: String,
     },
 }
 
@@ -98,7 +154,25 @@ impl Workspace {
             let kind = kinds.get(&source.kind).map_err(|e| invalid(e.to_string()))?;
             sources.insert(source.id.clone(), kind.configure(&source.settings).map_err(invalid)?);
         }
-        Ok(Self { root, config, disabled: applied.disabled, sources, own_commands: applied.own_commands, store_opener: None })
+        Ok(Self { root, config, disabled: applied.disabled, sources, own_commands: applied.own_commands, store_opener: None, files: true })
+    }
+
+    /// A workspace a host program assembles from its own sources, with no
+    /// `teialo.toml`. It reads and writes no file, runs nothing and opens no
+    /// connection; what a source does when it is fetched is the host's.
+    /// Records go where the host says: see [`crate::Graph`].
+    pub fn hosted(resolution: ResolutionConfig, sources: Vec<HostSource>) -> Result<Self> {
+        let config = Config {
+            resolution,
+            sources: sources
+                .iter()
+                .map(|s| SourceConfig { id: s.info.id.clone(), layer: s.info.layer, kind: s.info.kind.clone(), settings: toml::Table::new() })
+                .collect(),
+            ..Config::default()
+        };
+        validate(&config)?;
+        let sources = sources.into_iter().map(|s| (s.info.id.clone(), Box::new(s) as Box<dyn ConfiguredSource>)).collect();
+        Ok(Self { root: PathBuf::new(), config, disabled: Vec::new(), sources, own_commands: Vec::new(), store_opener: None, files: false })
     }
 
     pub fn state_dir(&self) -> PathBuf {
@@ -117,6 +191,7 @@ impl Workspace {
     pub fn open_store(&self) -> Result<Box<dyn Store>> {
         match &self.store_opener {
             Some(open) => Ok(open()?),
+            None if !self.files => Err(WorkspaceError::Config("a hosted workspace has no store of its own".into())),
             None => self.open_default_store(),
         }
     }
@@ -205,7 +280,7 @@ impl Workspace {
     /// Sync configured sources into `store`. A failing source keeps its previous
     /// generation and is reported; other sources continue.
     pub fn sync(&self, store: &mut dyn Store, options: &SyncOptions) -> Result<Vec<SyncReport>> {
-        let lock = Lock::read(&self.root)?;
+        let lock = if self.files { Lock::read(&self.root)? } else { None };
         let mut new_lock = Lock { version: 1, sources: Vec::new() };
         let mut reports = Vec::new();
 
@@ -232,7 +307,7 @@ impl Workspace {
                 }
                 Err(error) => {
                     new_lock.sources.extend(previous.cloned());
-                    SyncOutcome::Failed { error: error.to_string() }
+                    SyncOutcome::Failed { error: error.to_string(), code: error.code().to_string() }
                 }
             };
             reports.push(SyncReport { source_id: source.id.clone(), outcome });
@@ -254,7 +329,7 @@ impl Workspace {
                 store.remove_source(&stale.source_id)?;
             }
         }
-        if !options.locked && lock.as_ref() != Some(&new_lock) && (!new_lock.sources.is_empty() || lock.is_some()) {
+        if self.files && !options.locked && lock.as_ref() != Some(&new_lock) && (!new_lock.sources.is_empty() || lock.is_some()) {
             new_lock.write(&self.root)?;
         }
         Ok(reports)
@@ -278,7 +353,7 @@ impl Workspace {
         let mut cursor: Option<String> = None;
         let mut version = None;
         for _ in 0..MAX_PAGES {
-            let page = source.fetch(cursor.as_deref()).map_err(|e| WorkspaceError::Config(e.to_string()))?;
+            let page = source.fetch(cursor.as_deref())?;
             version = page.version.or(version);
             for mut record in page.records {
                 if record.provenance.source_id != config.id || record.provenance.layer != config.layer {
