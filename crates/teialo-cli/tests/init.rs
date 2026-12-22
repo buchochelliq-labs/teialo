@@ -34,7 +34,7 @@ fn init_connects_every_agent_and_sync_writes_the_digest() {
     assert!(read(root, ".github/agents/ontology-modelling.agent.md").contains("ontology-grounding"));
     assert!(read(root, ".github/copilot-instructions.md").contains(".teialo/context.md"));
     let agents = read(root, "AGENTS.md");
-    assert!(agents.starts_with("# Agents\n\nRun the tests before pushing.") && agents.contains("MCP servers (stdio): `teialo mcp`."), "{agents}");
+    assert!(agents.starts_with("# Agents\n\nRun the tests before pushing.") && agents.contains("MCP server (stdio): `teialo mcp`."), "{agents}");
     assert!(read(root, "teialo.toml").contains("[context]\npath = \".teialo/context.md\""));
 
     // Re-running replaces teialo's sections instead of adding more.
@@ -82,6 +82,8 @@ fn an_extension_adds_its_server_skill_and_instructions() {
             assert_eq!(text.matches("## dbt project structure").count(), 1, "{file}: {text}");
             assert_eq!(text.matches("## Team ontology").count(), 1, "{file}: {text}");
         }
+        // The only place a generic agent learns how to start the server (Codex review of #41).
+        assert_eq!(read(root, "AGENTS.md").matches("`ods mcp`").count(), 1, "{}", read(root, "AGENTS.md"));
     };
     check();
     // Run again, with the extension or without, nothing is doubled or lost.
