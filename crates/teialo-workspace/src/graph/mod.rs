@@ -567,10 +567,13 @@ impl Graph {
     /// The reader's copy, made again if the graph changed since.
     fn copy<'a>(&self, view: &'a View) -> Result<MutexGuard<'a, Option<Snapshot>>> {
         let mut copy = view.copy.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let now = self.shared.changes.load(Ordering::SeqCst);
-        if copy.as_ref().is_none_or(|copy| copy.made_at != now) {
-            let (store, withheld) = reader::visible(&**self.lock(), &*view.reader)?;
-            *copy = Some(Snapshot { made_at: now, store, withheld });
+        if copy.as_ref().is_none_or(|copy| copy.made_at != self.shared.changes.load(Ordering::SeqCst)) {
+            // The count is read with the store held, as it is advanced: so a
+            // copy is never of the records before a change and marked as after.
+            let store = self.lock();
+            let made_at = self.shared.changes.load(Ordering::SeqCst);
+            let (store, withheld) = reader::visible(&**store, &*view.reader)?;
+            *copy = Some(Snapshot { made_at, store, withheld });
         }
         Ok(copy)
     }
@@ -580,8 +583,9 @@ impl Graph {
         if self.view.is_some() {
             return Err(GraphError::Config("this is one reader's graph, which only reads: sync and decide proposals on the graph it came from".into()));
         }
+        let store = self.lock();
         self.shared.changes.fetch_add(1, Ordering::SeqCst);
-        Ok(self.lock())
+        Ok(store)
     }
 
     /// Stores replace a source's records all at once, so what a thread that

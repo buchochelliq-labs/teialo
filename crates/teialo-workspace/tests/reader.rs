@@ -287,6 +287,25 @@ fn a_readers_graph_follows_the_syncs_and_changes_nothing() {
     assert_eq!(pending, std::slice::from_ref(&shown));
     assert_eq!(graph.pending_proposals().unwrap().len(), 2);
 
+    // Nor is a proposal that would set a scope, and one for a scope the
+    // reader holds is shown without the scope's name.
+    let propose = |predicate: &str, qualifiers: serde_json::Value| {
+        let request = serde_json::json!({
+            "subject": "concept:account", "predicate": predicate, "object": {"literal": "audience:board"}, "qualifiers": qualifiers, "rationale": "The analyst said so."
+        });
+        graph.propose(serde_json::from_value::<ProposalRequest>(request).unwrap()).unwrap().digest
+    };
+    let restricting = propose(vocab::SCOPE, serde_json::json!({}));
+    let for_margin = propose("owner", serde_json::json!({"onto:scope": "field:account.margin", "since": "2026"}));
+    let reader = graph.for_reader(Grants::new(["field:account.margin"]));
+    let told = format!("{:?}{}", reader.pending_proposals().unwrap(), serde_json::to_string(&reader.view("concept:account", None).unwrap()).unwrap());
+    assert!(told.contains(&for_margin) && told.contains("since") && told.contains("SECRET 41%"), "{told}");
+    assert!(!told.contains(&restricting) && !told.contains("field:") && !told.contains(vocab::SCOPE), "{told}");
+    assert!(!format!("{:?}", member.pending_proposals().unwrap()).contains(&for_margin));
+    for digest in [&restricting, &for_margin] {
+        graph.reject_proposal(digest).unwrap();
+    }
+
     // The reader's graph reads; the graph it came from syncs and decides.
     let refused = |error: teialo_workspace::GraphError| assert_eq!((error.code(), error.to_string().contains("only reads")), ("config", true));
     refused(member.sync(&Default::default()).unwrap_err());
@@ -295,4 +314,51 @@ fn a_readers_graph_follows_the_syncs_and_changes_nothing() {
     let request = serde_json::json!({"subject": "concept:account", "predicate": "grain", "object": {"literal": "x"}, "rationale": "y"});
     refused(member.propose(serde_json::from_value(request).unwrap()).unwrap_err());
     assert_eq!(graph.pending_proposals().unwrap().len(), 2);
+}
+
+/// Syncs and readers at once: when the last sync is done, every reader's
+/// graph shows what it left, never an earlier state marked as current.
+#[test]
+fn a_reader_asking_during_a_sync_is_not_left_with_what_was_there_before() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use teialo_core::{Page, Provenance, Record, Source, SourceError, SourceInfo};
+
+    /// Open at even syncs, restricted at odd ones.
+    struct Flipping(Arc<AtomicUsize>);
+    impl Source for Flipping {
+        fn info(&self) -> SourceInfo {
+            SourceInfo { id: "crm".into(), kind: "host".into(), layer: Layer::Repository }
+        }
+        fn fetch(&self, _cursor: Option<&str>) -> Result<Page, SourceError> {
+            let mut claims = vec![Claim::literal("concept:salary", vocab::LABEL, "SECRET Salary")];
+            if self.0.fetch_add(1, Ordering::SeqCst) % 2 == 1 {
+                claims.push(Claim::literal("concept:salary", vocab::SCOPE, "object:salary"));
+            }
+            let provenance = Provenance::new("crm", Layer::Repository, Authority::Declared);
+            Ok(Page { records: claims.into_iter().map(|claim| Record { claim, provenance: provenance.clone() }).collect(), ..Page::default() })
+        }
+    }
+
+    let graph = Arc::new(Graph::builder().source(Flipping(Arc::default())).build().unwrap());
+    graph.sync(&Default::default()).unwrap();
+    for _ in 0..200 {
+        let member = Arc::new(graph.for_reader(Grants::default()));
+        let done = Arc::new(AtomicBool::new(false));
+        let asking = std::thread::spawn({
+            let (member, done) = (member.clone(), done.clone());
+            move || {
+                while !done.load(Ordering::SeqCst) {
+                    member.view("concept:salary", None).unwrap();
+                }
+            }
+        });
+        // Restrict, with the reader asking all the while.
+        graph.sync(&Default::default()).unwrap();
+        done.store(true, Ordering::SeqCst);
+        asking.join().unwrap();
+        assert!(member.view("concept:salary", None).unwrap().is_none(), "a reader kept what a sync restricted");
+        // Open again for the next round.
+        graph.sync(&Default::default()).unwrap();
+    }
 }

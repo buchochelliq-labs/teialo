@@ -104,10 +104,15 @@ pub(super) fn visible(store: &dyn Store, reader: &dyn Reader) -> Result<(MemoryS
         let records = by_source.remove(&state.source_id).unwrap_or_default();
         copy.replace_source(&SourceState { record_count: records.len(), ..state }, &records)?;
     }
-    for proposal in store.proposals(None)? {
-        // One that cannot be read as a request is nobody's to see.
-        let request: Option<ProposalRequest> = serde_json::from_value(proposal.payload.clone()).ok();
-        if request.is_some_and(|request| hidden.shows(reader, &request.claim())) {
+    for mut proposal in store.proposals(None)? {
+        // One that cannot be read as a request is nobody's to see, and neither
+        // is one that would set a scope. As with records, a scope's name is
+        // left out of what is shown.
+        let Ok(mut request) = serde_json::from_value::<ProposalRequest>(proposal.payload.clone()) else { continue };
+        if request.predicate != vocab::SCOPE && hidden.shows(reader, &request.claim()) {
+            if request.qualifiers.remove(vocab::SCOPE).is_some() {
+                proposal.payload = serde_json::to_value(&request)?;
+            }
             copy.put_proposal(&proposal)?;
         }
     }
