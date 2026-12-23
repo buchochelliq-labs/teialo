@@ -1,0 +1,26 @@
+[package]
+name = "teialo-py"
+description = "Python bindings for Teialo: the `teialo` package on PyPI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Published to PyPI as wheels (pyproject.toml), not to crates.io.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "_teialo"
+crate-type = ["cdylib"]
+# Tested from Python (tests/), as it is used.
+test = false
+doctest = false
+
+[dependencies]
+# One wheel for every Python from 3.9 on.
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+serde.workspace = true
+serde_json.workspace = true
+teialo-core.workspace = true
+teialo-store = { workspace = true, features = ["sqlite"] }
+teialo-workspace = { workspace = true, features = ["sqlite"] }

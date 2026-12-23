@@ -2,3 +2,6 @@
 /examples/*/target
 /.teialo/
 fixtures/*/.teialo/
+__pycache__/
+/crates/teialo-py/python/teialo/*.so
+/crates/teialo-py/.pytest_cache/

@@ -76,5 +76,11 @@ jobs:
       - run: "! cargo tree -p teialo-testkit -e normal | grep -E 'sqlite|rmcp|tokio|reqwest|clap|jsonschema|tempfile'"
       - run: cargo clippy --manifest-path examples/fixture-api/Cargo.toml --all-targets --locked
       - run: cargo test --manifest-path examples/fixture-api/Cargo.toml --locked
+      # The Python package: the wheel as PyPI would have it, installed and
+      # tested from Python. The extension is not linked against libpython.
+      - run: pip install maturin pytest
+      - run: maturin build --release --manifest-path crates/teialo-py/Cargo.toml --out target/wheels
+      - run: pip install target/wheels/teialo-*.whl
+      - run: python -m pytest crates/teialo-py/tests
       # OpenDataSuite stays outside the core (#6).
       - run: "! cargo tree --workspace -e normal | grep -i ods-"
