@@ -41,16 +41,24 @@ pub fn difference(path: &Path, now: &str) -> Option<String> {
     }
 }
 
+/// Write `now` as the snapshot at `path`, so that it compares as the same.
+#[track_caller]
+pub fn write(path: &Path, now: &str) {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    }
+    // A final line break, but for an answer that is empty: a file with only
+    // a line break would read as one empty line.
+    let text = if now.is_empty() || now.ends_with('\n') { now.to_string() } else { format!("{now}\n") };
+    std::fs::write(path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
 /// Compare `now` with the snapshot at `path`, or write it there when
 /// [`writing`]. Panics with the first line that differs.
 #[track_caller]
 pub fn assert_matches(path: &Path, now: &str) {
     if writing() {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        }
-        let text = if now.ends_with('\n') { now.to_string() } else { format!("{now}\n") };
-        std::fs::write(path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        write(path, now);
         return;
     }
     if let Some(difference) = difference(path, now) {

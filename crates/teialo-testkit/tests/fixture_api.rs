@@ -71,5 +71,11 @@ fn a_snapshot_that_differs_says_where_and_how_to_write_it() {
     assert!(differs.contains("line 2 differs") && differs.contains("snapshot: two") && differs.contains("now:      three"), "{differs}");
     assert!(snapshot::difference(&path, "one").unwrap().contains("the answer ends here"));
     assert!(snapshot::difference(&path, "one\ntwo\nthree").unwrap().contains("the snapshot ends here"));
+    // What is written compares as the same, an empty answer too.
+    for answer in ["", "one", "one\n", "one\n\ntwo", "\n"] {
+        let written = dir.join("written/answer.txt");
+        snapshot::write(&written, answer);
+        assert_eq!(snapshot::difference(&written, answer), None, "{answer:?}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
