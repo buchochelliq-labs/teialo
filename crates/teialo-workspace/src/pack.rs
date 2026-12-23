@@ -17,6 +17,9 @@
 //!     properties: { grain: one row per person }
 //!     relations:
 //!       - { predicate: places, target: concept:order, qualifiers: { cardinality: one_to_many } }
+//! behaviours:   # what types are for: see `behaviours`
+//!   - section: Concepts
+//!     types: [BusinessConcept]
 //! claims:   # raw escape hatch, also used for accepted proposals
 //!   - subject: concept:order
 //!     predicate: grain
@@ -31,6 +34,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use teialo_core::digest::hex_sha256;
+
+use crate::behaviours::Behaviour;
 use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
 
 pub const MANIFEST: &str = "pack.toml";
@@ -58,6 +63,9 @@ pub struct PackFile {
     pub types: Vec<TypeDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<EntityDef>,
+    /// A [`crate::behaviours::Behaviour`] each, with the `types` it is for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behaviours: Vec<BTreeMap<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<ClaimDef>,
 }
@@ -75,6 +83,9 @@ pub struct PredicateDef {
     /// Entity type of the object, or `literal`.
     #[serde(default)]
     pub range: Option<String>,
+    /// Its value is part of an entity's one-line summary, e.g. in search hits.
+    #[serde(default)]
+    pub summary: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -249,6 +260,7 @@ impl PackSource {
                 )
             }));
             claims.extend(p.range.map(|v| Claim::literal(&p.id, vocab::RANGE, v)));
+            claims.extend(p.summary.then(|| Claim::literal(&p.id, vocab::SUMMARY, true)));
             for claim in claims {
                 out.push(record(claim, &p.id, None, None)?);
             }
@@ -261,6 +273,20 @@ impl PackSource {
             claims.extend(t.subtype_of.into_iter().map(|parent| Claim::relation(&t.id, vocab::SUBTYPE_OF, parent)));
             for claim in claims {
                 out.push(record(claim, &t.id, None, None)?);
+            }
+        }
+
+        for mut b in pack.behaviours {
+            let types = b.remove("types").unwrap_or_default();
+            let types: Vec<String> = serde_json::from_value(types)
+                .ok()
+                .filter(|t: &Vec<String>| !t.is_empty())
+                .ok_or_else(|| self.invalid(format!("{file}: a behaviour needs `types`, a list of type ids")))?;
+            let behaviour: Behaviour = serde_json::from_value(serde_json::Value::Object(b.into_iter().collect()))
+                .map_err(|e| self.invalid(format!("{file}: behaviour for {}: {e}", types.join(", "))))?;
+            let value = serde_json::to_value(&behaviour).map_err(|e| self.invalid(e.to_string()))?;
+            for t in types {
+                out.push(record(Claim::literal(&t, vocab::BEHAVIOUR, value.clone()), &t, None, None)?);
             }
         }
 

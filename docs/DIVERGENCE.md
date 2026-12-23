@@ -22,6 +22,7 @@ move onto Teialo later.
 | `command` output | JSON-lines records | The same, with an optional first line giving the protocol and snapshot version | A documented, versioned format for plugins in other languages. | #5 |
 | `onto-ods` | A crate in the core workspace, source kind `ods` | Not in Teialo. `examples/opendatasuite/ods_source.py` gives the same facts through a `command` source with `role = "structure"`. | The core does not depend on ODS; ODS provides the source when it adopts Teialo. | #6 |
 | Agent setup for ODS | `onto init --agents` adds ODS's MCP server in a dbt project; the grounding skill, the MCP server's texts and the Claude Code plugin name ODS | An extension file adds it (`--extension examples/opendatasuite/agents.toml`), with a skill of its own. The rest speaks of structure another tool serves. | The same setup for any tool. | #6 |
+| Data-modelling vocabulary | In the code: `ModellingStandard` and `Decision` are listed with every answer, `KnownIssue` has a lifecycle, and the digest and the wiki have fixed sections (Concepts, Models, Standards, Known issues). The pack is `packs/core`. | In a pack. A type's `behaviours` say its section, whether it comes with every answer and whether it has a lifecycle; the code knows no type. The pack is `packs/data-modelling`, and its answers are the same (`teialo-testkit/tests/golden.rs`), but for three sentences that named dbt, columns or grain. A workspace must load that pack, or state the behaviours itself. | The core serves any domain. | #7 |
 
 ## Kept on purpose
 

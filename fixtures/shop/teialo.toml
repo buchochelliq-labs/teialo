@@ -1,5 +1,5 @@
 # Fixture workspace used by tests. `central` is rewritten by the testkit to a
-# local git repository built from packs/core.
+# local git repository built from packs/data-modelling.
 
 [resolution]
 mode = "priority"
@@ -10,7 +10,7 @@ id = "central"
 layer = "central"
 kind = "git"
 url = "REPLACED_BY_TESTKIT"
-path = "packs/core"
+path = "packs/data-modelling"
 
 [[source]]
 id = "repo"

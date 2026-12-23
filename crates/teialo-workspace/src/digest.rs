@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 use teialo_core::{Conflict, ConflictStatus, EntityView, Object, Property, Value, vocab};
 use teialo_store::{ProposalStatus, Store};
 
+use crate::behaviours::{Behaviours, Place};
 use crate::issues::{self, Scope};
 use crate::proposals;
 use crate::workspace::{Result, Workspace};
@@ -67,47 +68,15 @@ pub enum DigestStyle {
     Index,
 }
 
-/// Sections in the order they are filled, most useful first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Section {
-    KnownIssues,
-    Standards,
-    Concepts,
-    Assets,
-    Columns,
-    Other,
-}
-
-impl Section {
-    fn title(self) -> &'static str {
-        match self {
-            Section::KnownIssues => "Known issues",
-            Section::Standards => "Standards and decisions",
-            Section::Concepts => "Concepts",
-            Section::Assets => "Models and other assets",
-            Section::Columns => "Columns",
-            Section::Other => "Other",
-        }
+/// The section an entity is listed in, if it is listed: schema entries are
+/// not, and what has a lifecycle is listed by `issues`, which leaves out the
+/// closed ones.
+fn place_of(behaviours: &Behaviours, view: &EntityView) -> Option<Place> {
+    let types = view.entities(vocab::TYPE);
+    if crate::behaviours::is_schema_entry(view) || behaviours.has_lifecycle(&types) {
+        return None;
     }
-
-    fn of(view: &EntityView) -> Option<Section> {
-        let types = view.entities(vocab::TYPE);
-        // Known issues are listed by `issues`, which leaves out fixed ones.
-        if types.iter().any(|t| *t == vocab::TYPE_TYPE || *t == vocab::PREDICATE_TYPE || *t == issues::TYPE) {
-            return None;
-        }
-        Some(if types.iter().any(|t| *t == "ModellingStandard" || *t == "Decision") {
-            Section::Standards
-        } else if types.contains(&"BusinessConcept") {
-            Section::Concepts
-        } else if view.id.contains('#') || types.contains(&"Attribute") {
-            Section::Columns
-        } else if types.contains(&"DataAsset") || view.id.starts_with("model.") || view.id.starts_with("source.") {
-            Section::Assets
-        } else {
-            Section::Other
-        })
-    }
+    Some(behaviours.place(&view.id, &types, false))
 }
 
 fn snake<T: serde::Serialize>(value: &T) -> String {
@@ -221,27 +190,28 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     let now = crate::now_rfc3339();
     let resolver = workspace.resolver(Some(now.clone()));
     let renderer = Renderer { team: &team };
+    let behaviours = Behaviours::load(workspace, store)?;
 
-    let mut entries: Vec<(Section, String)> = Vec::new();
+    let mut entries: Vec<(Place, String)> = Vec::new();
     let scope = if options.fixed_issues { Scope::All } else { Scope::Current(now) };
     for issue in issues::known_issues(workspace, store, None, &scope)? {
-        entries.push((Section::KnownIssues, format!("- {}\n", issue.line)));
+        entries.push((issue.place, format!("- {}\n", issue.line)));
     }
     for subject in store.subjects()? {
         let mut records = store.records_about(&subject)?;
         records.extend(proposals::pending_records(store, &subject)?);
         let view = resolver.resolve_entity(&subject, &records, &schema);
-        let Some(section) = Section::of(&view) else { continue };
+        let Some(section) = place_of(&behaviours, &view) else { continue };
         if renderer.worth_listing(&view) {
             entries.push((section, renderer.entity(&view)));
         }
     }
-    entries.sort_by_key(|(section, _)| *section);
+    entries.sort_by_key(|(section, _)| behaviours.digest_rank(*section));
 
     let mut out = String::from(
         "# Team context\n\nThe team's agreed facts from the ontology, each with its source and authority \
          (reviewed and declared are agreed; observed is read from an artifact; inferred is a guess). \
-         Structure that another tool serves (columns, keys) is not repeated here: ask that tool. \
+         Structure that another tool serves is not repeated here: ask that tool. \
          For anything missing, use the ontology tools.\n\nSources: ",
     );
     let listed: Vec<String> =
@@ -256,7 +226,7 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     let mut omitted = 0;
     let mut current = None;
     for (section, text) in &entries {
-        let heading = if current != Some(*section) { format!("\n## {}\n\n", section.title()) } else { String::new() };
+        let heading = if current != Some(*section) { format!("\n## {}\n\n", behaviours.title(*section)) } else { String::new() };
         if out.len() + heading.len() + text.len() > options.max_chars {
             omitted += 1;
             continue;
@@ -352,60 +322,70 @@ fn conflict_lines(view: &EntityView) -> Vec<String> {
         .collect()
 }
 
+/// The index's sections, in order: what is open, what the user must settle,
+/// what always applies, then the other sections as the packs order them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum IndexSection {
-    KnownIssues,
+    Open(usize),
     Conflicts,
-    Rules,
-    Concepts,
-    Assets,
+    Rules(usize),
+    Listed(usize),
 }
 
 impl IndexSection {
-    fn title(self) -> &'static str {
+    fn title(self, behaviours: &Behaviours) -> String {
+        let lower = |at: usize| {
+            let mut title = behaviours.title(Place::Section(at)).chars();
+            title.next().map(|first| first.to_lowercase().chain(title).collect::<String>()).unwrap_or_default()
+        };
         match self {
-            IndexSection::KnownIssues => "Open known issues",
-            IndexSection::Conflicts => "Unresolved conflicts: ask the user which holds",
-            IndexSection::Rules => "Rules: standards and decisions",
-            IndexSection::Concepts => "Concepts",
-            IndexSection::Assets => "Models and other assets",
+            IndexSection::Open(at) => format!("Open {}", lower(at)),
+            IndexSection::Conflicts => "Unresolved conflicts: ask the user which holds".to_string(),
+            IndexSection::Rules(at) => format!("Rules: {}", lower(at)),
+            IndexSection::Listed(at) => behaviours.title(Place::Section(at)).to_string(),
         }
     }
 }
 
-/// Definition lengths for rules, concepts and assets, longest first; the
-/// last leaves concepts' and assets' definitions out.
+/// Definition lengths for rules (what is always on), the first of the other
+/// sections (a data-modelling pack's concepts) and the sections after it (its
+/// assets), longest first; the last leaves all but the rules' definitions out.
 const INDEX_WIDTHS: [(usize, usize, usize); 3] = [(140, 90, 70), (100, 50, 40), (80, 0, 0)];
 
 /// The index with definitions cut to `widths`, and how many lines did not fit.
 fn index_text(
+    behaviours: &Behaviours,
     issues: &[issues::KnownIssue],
-    views: &[(Section, EntityView)],
+    views: &[(Place, EntityView)],
     pending: usize,
     (rules, concepts, assets): (usize, usize, usize),
     max_chars: usize,
 ) -> (String, usize) {
     let mut entries: Vec<(IndexSection, String)> = Vec::new();
+    let first_listed = behaviours.sections().iter().position(|s| !s.parts && s.always_on.is_none() && s.lifecycle.is_none());
     for issue in issues {
-        entries.push((IndexSection::KnownIssues, format!("- {}{}\n", clip(&issue.line, 180), crate::compact::instruction_marker(&issue.line))));
+        let Place::Section(at) = issue.place else { continue };
+        entries.push((IndexSection::Open(at), format!("- {}{}\n", clip(&issue.line, 180), crate::compact::instruction_marker(&issue.line))));
     }
     for (section, view) in views {
         for line in conflict_lines(view) {
             entries.push((IndexSection::Conflicts, line));
         }
-        match section {
-            Section::Standards => entries.push((IndexSection::Rules, index_line(view, rules))),
-            Section::Concepts => entries.push((IndexSection::Concepts, index_line(view, concepts))),
-            Section::Assets => entries.push((IndexSection::Assets, index_line(view, assets))),
-            // Columns and the rest are reached through their model or the tools.
-            Section::KnownIssues | Section::Columns | Section::Other => {}
+        // Parts and what is in no section are reached through their
+        // entity or the tools.
+        let Place::Section(at) = *section else { continue };
+        match &behaviours.sections()[at] {
+            s if s.parts => {}
+            s if s.always_on.is_some() => entries.push((IndexSection::Rules(at), index_line(view, rules))),
+            _ if first_listed == Some(at) => entries.push((IndexSection::Listed(at), index_line(view, concepts))),
+            _ => entries.push((IndexSection::Listed(at), index_line(view, assets))),
         }
     }
     entries.sort_by_key(|(section, _)| *section);
 
     let mut out = String::from(
         "# Team context (index)\n\nWhat the team's ontology holds and where to look, not every detail. Before relying on \
-         an entity, read it with the ontology tools when you have them: `ontology_entity(<id>)` for grain, keys, caveats \
+         an entity, read it with the ontology tools when you have them: `ontology_entity(<id>)` for its facts, caveats \
          and sources; `ontology_context(terms)` for several.\n",
     );
     if pending > 0 {
@@ -414,7 +394,7 @@ fn index_text(
     let mut omitted = 0;
     let mut current = None;
     for (section, text) in &entries {
-        let heading = if current != Some(*section) { format!("\n## {}\n\n", section.title()) } else { String::new() };
+        let heading = if current != Some(*section) { format!("\n## {}\n\n", section.title(behaviours)) } else { String::new() };
         if out.len() + heading.len() + text.len() > max_chars {
             omitted += 1;
             continue;
@@ -436,6 +416,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
     let now = crate::now_rfc3339();
     let resolver = workspace.resolver(Some(now.clone()));
     let renderer = Renderer { team: &team };
+    let behaviours = Behaviours::load(workspace, store)?;
 
     let scope = if options.fixed_issues { Scope::All } else { Scope::Current(now) };
     let issues = issues::known_issues(workspace, store, None, &scope)?;
@@ -450,7 +431,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
         let view = resolver.resolve_entity(&subject, &records, &schema);
         if issue_ids.contains(subject.as_str()) {
             issue_views.push(view);
-        } else if let Some(section) = Section::of(&view).filter(|_| renderer.worth_listing(&view)) {
+        } else if let Some(section) = place_of(&behaviours, &view).filter(|_| renderer.worth_listing(&view)) {
             views.push((section, view));
         }
     }
@@ -461,7 +442,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
     let mut out = String::new();
     for widths in INDEX_WIDTHS {
         let omitted;
-        (out, omitted) = index_text(&issues, &views, pending, widths, options.max_chars);
+        (out, omitted) = index_text(&behaviours, &issues, &views, pending, widths, options.max_chars);
         if omitted == 0 {
             break;
         }

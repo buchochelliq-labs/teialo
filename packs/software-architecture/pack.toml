@@ -1,0 +1,4 @@
+name = "software-architecture"
+version = "0.1.0"
+description = "An example pack with no data-modelling types: services, architecture decisions and risks."
+authority = "declared"
