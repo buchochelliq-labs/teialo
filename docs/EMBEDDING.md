@@ -10,6 +10,9 @@ way; so does a service that wants the team's facts next to its own data.
 teialo = { version = "0.1", default-features = false }
 ```
 
+From Python, the same graph is the `teialo` package
+([its README](../crates/teialo-py/README.md)): `pip install teialo`.
+
 Without default features the crate is the library alone. It has no
 command-line parsing, terminal drawing, async runtime, MCP or SQLite, and no C
 code. Add the `sqlite` feature to keep records in a SQLite file.

@@ -1,0 +1,5 @@
+# crates/teialo-py is a Python extension module: Python loads it, so it is not
+# linked against libpython. maturin sets this itself when it builds a wheel;
+# here it makes a plain `cargo build` or `cargo clippy` of the workspace the same.
+[env]
+PYO3_BUILD_EXTENSION_MODULE = "1"

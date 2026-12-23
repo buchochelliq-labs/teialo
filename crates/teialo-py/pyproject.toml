@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "teialo"
+description = "A team ontology for coding agents: layered facts with their sources, as a graph your program can ask"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/buchochelliq-labs/teialo"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.maturin]
+module-name = "teialo._teialo"
+python-source = "python"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

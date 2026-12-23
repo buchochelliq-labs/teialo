@@ -162,6 +162,7 @@ fact, edit the source it cites.
 | `crates/teialo-mcp` | MCP server (`rmcp`, stdio): each tool is a `Graph` method |
 | `crates/teialo-cli` | The `teialo` binary, and the `teialo` library for a program that has Teialo inside it ([EMBEDDING.md](EMBEDDING.md)) |
 | `crates/teialo-testkit` | The test kit. Without features: a graph in a few lines for another project's tests, with snapshots ([its README](../crates/teialo-testkit/README.md)). With `sessions` and `llm`: fixture workspaces, scripted scenarios, replay, model-driven episodes |
+| `crates/teialo-py` | The Python package `teialo`: the graph inside a Python program ([its README](../crates/teialo-py/README.md)) |
 | `examples/opendatasuite` | OpenDataSuite as an external source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `packs/data-modelling` | The central pack: the data-modelling vocabulary, what its types are for (sections, standards with every answer, known issues), and example concepts |
 | `packs/software-architecture` | An example pack for another domain, with no data-modelling types |

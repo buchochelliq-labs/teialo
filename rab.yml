@@ -11,7 +11,7 @@
 
 packages:
   # The library crates and the CLI on crates.io, each after the crates it depends on
-  # (`cargo install teialo` installs the `teialo` command; the name `teialo` is taken).
+  # (`cargo install teialo` installs the `teialo` command: the CLI's crate is named `teialo`).
   - name: teialo-core
     registry: crates.io
     manifest: crates/teialo-core/Cargo.toml
@@ -37,6 +37,18 @@ packages:
     registry: crates.io
     manifest: crates/teialo-cli/Cargo.toml
     version: "0.1.0"
+
+  # The Python package (`pip install teialo`): wheels built by maturin from
+  # crates/teialo-py for the kit's default targets, and a source distribution.
+  - name: teialo
+    registry: pypi
+    manifest: crates/teialo-py/pyproject.toml
+    version: "0.1.0"
+    # Its own tag: the crate `teialo` has `teialo-v{version}`.
+    tag: "teialo-py-v{version}"
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock"]
+    artifacts:
+      - kind: maturin
 
   # The prebuilt `teialo` binaries on GitHub Releases; it names the release.
   - name: teialo
