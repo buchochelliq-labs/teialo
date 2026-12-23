@@ -12,6 +12,13 @@ pub const RANGE: &str = "onto:range";
 /// of names, which mean what the host says they mean.
 pub const SCOPE: &str = "onto:scope";
 
+/// What a type is for, said by a pack: the section its entities are listed
+/// in, and whether they come with every answer or have a lifecycle. The value
+/// is an object; `teialo-workspace` reads it.
+pub const BEHAVIOUR: &str = "onto:behaviour";
+/// On a predicate, `true`: its value is part of an entity's one-line summary.
+pub const SUMMARY: &str = "onto:summary";
+
 pub const PREDICATE_TYPE: &str = "onto:Predicate";
 pub const TYPE_TYPE: &str = "onto:Type";
 

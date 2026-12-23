@@ -28,7 +28,7 @@ enum Command {
         #[arg(long)]
         central: Option<String>,
         /// Pack directory inside the central repository.
-        #[arg(long, default_value = "packs/core")]
+        #[arg(long, default_value = "packs/data-modelling")]
         central_path: String,
         /// Connect coding agents: claude-code, copilot, generic (comma-separated).
         /// Also works in a repository that already has teialo.toml.
@@ -128,7 +128,7 @@ enum ContextStyle {
 
 #[derive(Subcommand)]
 enum WikiAction {
-    /// Write one page per concept, model, standard and known issue into a folder.
+    /// Write one page per entity into a folder, in the sections its packs give (with the data-modelling pack: concepts, models, standards and known issues).
     /// Only pages it generated are replaced or removed.
     Build {
         /// Folder to write, e.g. `docs/ontology`.

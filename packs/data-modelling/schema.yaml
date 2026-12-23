@@ -1,4 +1,42 @@
 # Vocabulary for describing data models. Domain packs extend this.
+#
+# Teialo's code knows no domain: what these types are for is said here.
+behaviours:
+  - section: Concepts
+    types: [BusinessConcept]
+    order: 10
+    # The overview lists concepts with the assets that represent them.
+    glossary: { represented_by: represents }
+  - section: Columns
+    types: [Attribute]
+    order: 15
+    # `<node id>#<column>`: listed on their model's wiki page.
+    parts: true
+  - section: Models and other assets
+    dir: models
+    types: [DataAsset]
+    order: 20
+    ids: [model., source., seed.]
+  - section: Standards and decisions
+    dir: standards
+    types: [ModellingStandard, Decision]
+    order: 30
+    # Listed with every answer, unless `applies_to` ties one to particular
+    # models or concepts. One that `refines` another replaces it.
+    always_on: { unless: applies_to, except: [concept:any-model], replaced_by: refines }
+  - section: Known issues
+    types: [KnownIssue]
+    order: 40
+    # Open or fixed, and affecting assets for a time: current answers list
+    # only the open ones.
+    lifecycle:
+      targets: affects
+      status: status
+      closed: [fixed]
+      words: { wont_fix: won't fix }
+      details: [since, fixed_in, ticket]
+      notes: [workaround]
+
 types:
   - id: BusinessConcept
     label: Business concept
@@ -32,6 +70,7 @@ predicates:
     definition: What one row (or one instance) represents.
     cardinality: one
     range: literal
+    summary: true
   - id: owned_by
     label: owned by
     definition: Team or person accountable for the concept or asset.

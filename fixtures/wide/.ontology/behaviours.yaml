@@ -1,0 +1,31 @@
+# What the data-modelling types are for: a copy of the `behaviours` in
+# packs/data-modelling/schema.yaml, which this fixture does not load.
+behaviours:
+  - section: Concepts
+    types: [BusinessConcept]
+    order: 10
+    glossary: { represented_by: represents }
+  - section: Columns
+    types: [Attribute]
+    order: 15
+    parts: true
+  - section: Models and other assets
+    dir: models
+    types: [DataAsset]
+    order: 20
+    ids: [model., source., seed.]
+  - section: Standards and decisions
+    dir: standards
+    types: [ModellingStandard, Decision]
+    order: 30
+    always_on: { unless: applies_to, except: [concept:any-model], replaced_by: refines }
+  - section: Known issues
+    types: [KnownIssue]
+    order: 40
+    lifecycle:
+      targets: affects
+      status: status
+      closed: [fixed]
+      words: { wont_fix: won't fix }
+      details: [since, fixed_in, ticket]
+      notes: [workaround]

@@ -140,7 +140,8 @@ path = "~/wiki/topics/subscription-metrics"
 ```
 
 The other way round, `teialo wiki build docs/ontology` writes the ontology as a
-browsable wiki: one page per concept, model, standard and known issue. Each
+browsable wiki: one page per entity, in the sections the packs give (with the
+data-modelling pack: concepts, models, standards and known issues). Each
 page groups facts into agreed, observed and inferred, then lists unresolved
 conflicts, open known issues, relationships and wiki background. Every fact
 cites its source, authority and file. The pages use plain relative links, so
@@ -162,7 +163,8 @@ fact, edit the source it cites.
 | `crates/teialo-cli` | The `teialo` binary, and the `teialo` library for a program that has Teialo inside it ([EMBEDDING.md](EMBEDDING.md)) |
 | `crates/teialo-testkit` | Fixtures, scripted scenarios, replay, model-driven episodes |
 | `examples/opendatasuite` | OpenDataSuite as an external source: dbt assets, columns, keys and relationships with ODS's evidence |
-| `packs/core` | The central pack: data-modelling vocabulary and example concepts |
+| `packs/data-modelling` | The central pack: the data-modelling vocabulary, what its types are for (sections, standards with every answer, known issues), and example concepts |
+| `packs/software-architecture` | An example pack for another domain, with no data-modelling types |
 | `skills/`, `agents/`, `.github/agents/` | Agent skills and the agent definition (Claude Code and Copilot formats), tested against the live tool list |
 | `scenarios/` | Scripted agent/human scenarios run on every PR |
 | `fixtures/` | Fixture workspaces |

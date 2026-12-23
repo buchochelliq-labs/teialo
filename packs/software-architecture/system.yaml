@@ -1,0 +1,74 @@
+# An example system. Replace it with your own.
+entities:
+  - id: term:idempotency
+    type: Term
+    label: Idempotency
+    definition: Doing a request twice has the same effect as doing it once.
+    aliases: [idempotent, safe to retry]
+
+  - id: service:checkout
+    type: Service
+    label: Checkout
+    definition: Takes a basket to a paid order.
+    properties: { tier: "1", owned_by: team-storefront }
+    relations:
+      - { predicate: depends_on, target: service:payments }
+      - { predicate: exposes, target: "service:checkout#place_order" }
+
+  - id: "service:checkout#place_order"
+    type: Endpoint
+    label: place_order
+    definition: Creates an order from a basket and starts its payment.
+
+  - id: service:payments
+    type: Service
+    label: Payments
+    definition: Charges and refunds cards through the payment provider.
+    properties: { tier: "1", owned_by: team-money }
+    relations:
+      - { predicate: depends_on, target: service:ledger }
+      - { predicate: implements, target: term:idempotency }
+
+  - id: service:ledger
+    type: Service
+    label: Ledger
+    definition: The record of every movement of money. Append-only.
+    properties: { tier: "2", owned_by: team-money }
+
+  - id: adr:0004
+    type: ArchitectureDecision
+    label: Services call each other over HTTP
+    definition: Calls between services are synchronous HTTP with a two second timeout.
+
+  - id: adr:0011
+    type: ArchitectureDecision
+    label: Calls that change state carry an idempotency key
+    definition: Every call that changes state carries an idempotency key, and the callee stores it for a day, so a retry is safe.
+    relations:
+      - { predicate: supersedes, target: adr:0004 }
+
+  - id: adr:0015
+    type: ArchitectureDecision
+    label: The ledger is never updated in place
+    definition: A correction is a new entry that reverses the wrong one.
+    relations:
+      - { predicate: applies_to, target: service:ledger }
+
+  - id: risk:single-region
+    type: Risk
+    label: Payments runs in one region
+    definition: A regional outage stops every payment.
+    properties:
+      since: "2026-03-01"
+      review_by: "2026-09-01"
+      mitigation: Queue orders as unpaid and charge them when the region is back.
+    relations:
+      - { predicate: threatens, target: service:payments }
+
+  - id: risk:tls-expiry
+    type: Risk
+    label: Certificates were renewed by hand
+    definition: An expired certificate took checkout down.
+    properties: { status: mitigated }
+    relations:
+      - { predicate: threatens, target: service:checkout }

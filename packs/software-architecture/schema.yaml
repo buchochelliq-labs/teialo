@@ -1,0 +1,108 @@
+# A vocabulary for a system's architecture. It shares no type with the
+# data-modelling pack: what each type is for is said under `behaviours`.
+behaviours:
+  - section: Glossary
+    types: [Term]
+    order: 10
+    glossary: { represented_by: implements }
+  - section: Services
+    types: [Service]
+    order: 20
+  - section: Endpoints
+    types: [Endpoint]
+    order: 25
+    # `<service>#<endpoint>`: listed on the service's page.
+    parts: true
+  - section: Architecture decisions
+    dir: decisions
+    types: [ArchitectureDecision]
+    order: 30
+    # Every answer carries the decisions that bind the whole system. One that
+    # `applies_to` a service is reached through it; one that `supersedes`
+    # another replaces it.
+    always_on: { unless: applies_to, replaced_by: supersedes }
+  - section: Risks
+    types: [Risk]
+    order: 40
+    # A risk `threatens` services for a time, and is over once mitigated or
+    # accepted: current answers list only the open ones.
+    lifecycle:
+      targets: threatens
+      closed: [mitigated, accepted]
+      details: [since, review_by]
+      notes: [mitigation]
+
+types:
+  - id: Term
+    label: Term
+    definition: A word the team uses with one agreed meaning.
+  - id: Service
+    label: Service
+    definition: A separately deployed part of the system, owned by one team.
+  - id: Endpoint
+    label: Endpoint
+    definition: An operation a service offers to others.
+  - id: ArchitectureDecision
+    label: Architecture decision
+    definition: A reviewed choice about how the system is built, with its reason.
+  - id: Risk
+    label: Risk
+    definition: Something that can make services fail, until it is mitigated or accepted.
+
+predicates:
+  - id: tier
+    label: tier
+    definition: How critical a service is; tier 1 pages someone at night.
+    cardinality: one
+    range: literal
+    summary: true
+  - id: owned_by
+    label: owned by
+    cardinality: one
+  - id: depends_on
+    label: depends on
+    definition: A service that must answer for this one to work.
+    cardinality: many
+    range: Service
+  - id: exposes
+    label: exposes
+    cardinality: many
+    range: Endpoint
+  - id: implements
+    label: implements
+    definition: A service or endpoint that puts a term into practice.
+    cardinality: many
+    range: Term
+  - id: applies_to
+    label: applies to
+    definition: The services a decision is limited to. Without it, a decision binds every service.
+    cardinality: many
+    range: Service
+  - id: supersedes
+    label: supersedes
+    definition: An earlier decision this one replaces.
+    cardinality: many
+    range: ArchitectureDecision
+  - id: threatens
+    label: threatens
+    definition: A service a risk can make fail. Its `valid` range is when.
+    cardinality: many
+    range: Service
+  - id: status
+    label: status
+    definition: "A risk's state: open, mitigated or accepted."
+    cardinality: one
+    range: literal
+  - id: since
+    label: since
+    cardinality: one
+    range: literal
+  - id: review_by
+    label: review by
+    cardinality: one
+    range: literal
+  - id: mitigation
+    label: mitigation
+    definition: What to do while a risk is open.
+    cardinality: one
+    range: literal

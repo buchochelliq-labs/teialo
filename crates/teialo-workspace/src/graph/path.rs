@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use super::Result;
-use crate::{SourceRole, Workspace, compact, issues};
+use crate::{SourceRole, Workspace, compact};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
@@ -126,6 +126,7 @@ pub fn find(workspace: &Workspace, store: &dyn Store, req: &PathRequest, resolve
     }
 
     let skipped: BTreeSet<String> = workspace.sources_with_role(SourceRole::Background);
+    let behaviours = crate::behaviours::Behaviours::load(workspace, store)?;
     let mut asserted: HashMap<String, Current> = HashMap::new();
     let mut holds = |edge: &Edge| -> Result<bool> {
         if !asserted.contains_key(&edge.subject) {
@@ -153,7 +154,7 @@ pub fn find(workspace: &Workspace, store: &dyn Store, req: &PathRequest, resolve
         expanded += 1;
         for edge in store.edges_of(&node)? {
             if edge.predicate == vocab::TYPE
-                || edge.predicate == issues::AFFECTS
+                || behaviours.targets(&edge.predicate)
                 || edge.sources.iter().all(|p| skipped.contains(&p.source_id))
                 || edge.subject == edge.object
             {

@@ -6,7 +6,7 @@ use teialo_testkit::Fixture;
 use teialo_workspace::{SyncOptions, SyncOutcome};
 
 fn commit_central(fixture: &Fixture, file: &str, body: &str) {
-    std::fs::write(fixture.central.join("packs/core").join(file), body).unwrap();
+    std::fs::write(fixture.central.join("packs/data-modelling").join(file), body).unwrap();
     for args in [vec!["add", "."], vec!["commit", "-q", "-m", "change"]] {
         let ok =
             Command::new("git").arg("-C").arg(&fixture.central).args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"]).args(args).status().unwrap();

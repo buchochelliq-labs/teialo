@@ -11,7 +11,7 @@ id = "central"
 layer = "central"
 kind = "git"
 url = "REPLACED_BY_TESTKIT"
-path = "packs/core"
+path = "packs/data-modelling"
 
 [[source]]
 id = "dbt"

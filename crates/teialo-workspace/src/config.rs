@@ -78,7 +78,7 @@ mod tests {
             layer = "central"
             kind = "git"
             url = "https://example.com/ontology.git"
-            path = "packs/core"
+            path = "packs/data-modelling"
 
             [[source]]
             id = "repo"
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(
             config.sources[0].settings,
             toml::toml! { url = "https://example.com/ontology.git"
-            path = "packs/core" }
+            path = "packs/data-modelling" }
         );
         assert_eq!(config.sources[3].settings["command"].as_array().unwrap().len(), 2);
     }

@@ -104,9 +104,12 @@ async fn hard_cases_in_the_fixture_are_set_up_as_the_tasks_assume() {
 
     // churn-not-recorded: nothing anywhere mentions churn.
     let root = teialo_testkit::fixture::repo_root();
-    for path in
-        ["fixtures/jaffle/target/manifest.json", "fixtures/jaffle/.ontology/assets.yaml", "fixtures/jaffle/.ontology/concepts.yaml", "packs/core/concepts.yaml"]
-    {
+    for path in [
+        "fixtures/jaffle/target/manifest.json",
+        "fixtures/jaffle/.ontology/assets.yaml",
+        "fixtures/jaffle/.ontology/concepts.yaml",
+        "packs/data-modelling/concepts.yaml",
+    ] {
         assert!(!std::fs::read_to_string(root.join(path)).unwrap().to_lowercase().contains("churn"), "{path} mentions churn");
     }
 }

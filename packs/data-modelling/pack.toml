@@ -1,0 +1,4 @@
+name = "data-modelling"
+version = "0.1.0"
+description = "The vocabulary for describing data models, what its types are for, and example business concepts."
+authority = "declared"

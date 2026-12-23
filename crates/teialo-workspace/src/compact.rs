@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::Store;
 
+use crate::behaviours::Behaviours;
 use crate::kinds::SourceRole;
 use crate::workspace::{Result, Workspace};
 
@@ -187,6 +188,11 @@ pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(
         if property.predicate == vocab::LABEL || property.predicate == vocab::TYPE {
             continue;
         }
+        // What a type is for is Teialo's to read, not a fact about the
+        // domain: the full view has it. A disagreement about it is shown.
+        if [vocab::BEHAVIOUR, vocab::SUMMARY].contains(&property.predicate.as_str()) && property.conflict.is_none() {
+            continue;
+        }
         let name = predicate(&property.predicate);
         if let Some(conflict) = &property.conflict {
             let candidates: Vec<String> = conflict
@@ -221,23 +227,31 @@ pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(
     Facts { lines, omitted }
 }
 
-/// A one-line summary for search hits: definition, grain and status, shortened.
-pub fn summary(view: &EntityView) -> Option<String> {
+/// A one-line summary for search hits, shortened: the definition, the
+/// predicates a pack marks for summaries (`grain`), and the state of an
+/// entity with a lifecycle.
+pub fn summary(view: &EntityView, behaviours: &Behaviours) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(definition) = view.text(vocab::DEFINITION) {
         // The marker is added to the full text: the phrase may be past the clip.
         parts.push(format!("{}{}", clip(definition, 140), instruction_marker(definition)));
     }
-    if let Some(grain) = view.text("grain") {
-        parts.push(format!("grain: {}", clip(grain, 80)));
+    for shown in behaviours.summary() {
+        if let Some(value) = view.text(shown) {
+            parts.push(format!("{}: {}", predicate(shown), clip(value, 80)));
+        }
     }
     // A wiki article is background, whichever words matched.
     if view.text(crate::wiki::BACKGROUND).is_some() {
         parts.push("unreviewed wiki background".to_string());
     }
-    // A known issue's state, so a fixed one is not read as open.
-    if let Some(status) = view.text(crate::issues::STATUS) {
-        parts.push(format!("status: {}", clip(status, 40)));
+    // The state of what has a lifecycle, so a closed one is not read as open.
+    let mut states: Vec<&str> = behaviours.lifecycles().map(|(_, l)| l.status.as_str()).collect();
+    states.dedup();
+    for state in states {
+        if let Some(status) = view.text(state) {
+            parts.push(format!("{}: {}", predicate(state), clip(status, 40)));
+        }
     }
     (!parts.is_empty()).then(|| parts.join("; "))
 }

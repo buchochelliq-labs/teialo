@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::Result;
+use crate::behaviours::Behaviours;
 use crate::{Workspace, compact, now_rfc3339};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -127,6 +128,9 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
     let budget = req.max_chars.unwrap_or(OVERVIEW_CHARS).clamp(1_000, MAX_OVERVIEW_CHARS) as usize;
     let schema = workspace.schema(store)?;
     let resolver = workspace.resolver(Some(now_rfc3339()));
+    let behaviours = Behaviours::load(workspace, store)?;
+    // Relationships from what stands for a glossary's term to the term.
+    let represents: BTreeSet<&str> = behaviours.sections().iter().filter_map(|s| s.glossary.as_ref()?.represented_by.as_deref()).collect();
 
     // One pass over every entity: its types, its values and, for concepts and
     // standards, what the overview shows of them. Pending proposals are not facts
@@ -147,7 +151,8 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
             declared_types.insert(subject.clone(), definition(&view, TYPE_DEFINITION_CHARS, false));
             continue;
         }
-        if types.iter().any(|t| t == vocab::PREDICATE_TYPE) {
+        // A type or predicate nobody declared, which a pack gave a behaviour.
+        if types.iter().any(|t| t == vocab::PREDICATE_TYPE) || crate::behaviours::is_schema_entry(&view) {
             continue;
         }
         for property in &view.properties {
@@ -172,11 +177,12 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
             }
         }
         let label = view.text(vocab::LABEL).filter(|l| *l != subject).map(str::to_string);
-        if types.iter().any(|t| t == "BusinessConcept") {
+        let type_ids: Vec<&str> = types.iter().map(String::as_str).collect();
+        if behaviours.glossary(&type_ids).is_some() {
             let aliases = view.property(vocab::ALIAS).map(|p| p.values.iter().map(|v| compact::object(&v.object)).collect()).unwrap_or_default();
             concepts.push(Concept { id: subject.clone(), label: label.clone(), aliases });
         }
-        if types.iter().any(|t| t == "ModellingStandard" || t == "Decision") {
+        if behaviours.always_on().any(|(section, _)| type_ids.iter().any(|t| section.types.contains(*t))) {
             standards.push(Standard { id: subject.clone(), label, definition: definition(&view, STANDARD_DEFINITION_CHARS, true) });
         }
         entity_types.insert(subject, types);
@@ -222,7 +228,7 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
         if let Some(Some(object)) = object {
             *degree.entry(subject).or_default() += 1;
             *degree.entry(object).or_default() += 1;
-            if predicate == "represents" {
+            if represents.contains(predicate.as_str()) {
                 represented_by.entry(object).or_default().insert(subject);
             }
         }
@@ -336,51 +342,49 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
     Ok(OverviewResponse { types, predicates, concepts, standards, health, omitted, notice: super::NOTICE.into() })
 }
 
-/// A standard that narrows another for this team.
-const REFINES: &str = "refines";
-
-/// The core pack's concept for "every model".
-const ANY_MODEL: &str = "concept:any-model";
-
 /// At most this many team-wide standards are listed with each answer.
 pub const MAX_TEAM_STANDARDS: usize = 10;
 
-/// Modelling standards and decisions that apply everywhere: no `applies_to`
-/// relationship ties them to particular models or concepts, so looking up an
+/// What comes with every answer: entities of a type a pack marks as always
+/// on (a data-modelling pack's standards and decisions), unless the pack's
+/// `unless` relationship ties them to particular entities, so looking up an
 /// entity never leads to them. `ontology_context` and `ontology_entity` list
 /// them with every answer, as the digest does, as `(id, line)` by id.
 /// Resolved at `as_of` (now when `None`), like the answer they come with.
 pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Option<String>) -> Result<Vec<(String, String)>> {
+    let behaviours = Behaviours::load(workspace, store)?;
+    if behaviours.always_on().next().is_none() {
+        return Ok(Vec::new());
+    }
     let schema = workspace.schema(store)?;
     let resolver = workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339)));
-    let mut ids: Vec<String> = store
-        .records_with_predicate(vocab::TYPE)?
-        .into_iter()
-        .filter(|r| matches!(r.claim.object.entity(), Some("ModellingStandard" | "Decision")))
-        .map(|r| r.claim.subject)
-        .collect();
+    let is_always_on = |t: &str| behaviours.always_on().any(|(section, _)| section.types.contains(t));
+    let mut ids: Vec<String> =
+        store.records_with_predicate(vocab::TYPE)?.into_iter().filter(|r| r.claim.object.entity().is_some_and(is_always_on)).map(|r| r.claim.subject).collect();
     ids.sort();
     ids.dedup();
     let mut candidates = Vec::new();
+    let mut refined: BTreeSet<String> = BTreeSet::new();
     for id in ids {
         let view = resolver.resolve_entity(&id, &store.records_about(&id)?, &schema);
         let types = view.entities(vocab::TYPE);
-        if !types.iter().any(|t| *t == "ModellingStandard" || *t == "Decision") {
-            continue;
-        }
-        // Scoped standards reach agents through their relationships. One that
-        // applies to `concept:any-model` (the core pack's catch-all) is team-wide.
-        let scoped = view.property("applies_to").is_some_and(|p| p.conflict.is_some() || p.values.iter().any(|v| v.object.entity() != Some(ANY_MODEL)));
+        let Some((_, always_on)) = behaviours.always_on().find(|(section, _)| types.iter().any(|t| section.types.contains(*t))) else { continue };
+        // Scoped ones reach agents through their relationships. One that
+        // applies to a target that means "everything" is still team-wide.
+        let scoped = always_on.unless.as_deref().and_then(|unless| view.property(unless)).is_some_and(|p| {
+            p.conflict.is_some() || p.values.iter().any(|v| !v.object.entity().is_some_and(|target| always_on.except.iter().any(|e| e == target)))
+        });
         if scoped {
             continue;
         }
+        if let Some(replaced_by) = &always_on.replaced_by {
+            refined.extend(view.entities(replaced_by).into_iter().map(str::to_string));
+        }
         candidates.push((id, view));
     }
-    // A standard another team-wide standard refines is replaced by the
-    // refinement (the team's own rule wins over the general one), so only the
-    // refinement is listed; the refined one is a relationship away.
-    let refined: BTreeSet<String> =
-        candidates.iter().flat_map(|(_, view)| view.entities(REFINES).into_iter().map(str::to_string).collect::<Vec<_>>()).collect();
+    // One that another refines is replaced by the refinement (the team's own
+    // rule wins over the general one), so only the refinement is listed; the
+    // refined one is a relationship away.
     let mut out = Vec::new();
     for (id, view) in candidates {
         if refined.contains(&id) {

@@ -58,6 +58,7 @@ use serde::{Deserialize, Serialize};
 use teialo_core::{Authority, Claim, EntityView, Layer, Page, Provenance, Record, ResolutionMode, Source, SourceError, SourceInfo, vocab};
 use teialo_store::{MemoryStore, Neighborhood, ProposalStatus, SourceState, Store, StoreError};
 
+use crate::behaviours::Behaviours;
 pub use crate::compact::instruction_like;
 use crate::config::ResolutionConfig;
 use crate::digest::DigestOptions;
@@ -714,6 +715,7 @@ impl Graph {
     /// Wiki articles about `id`, one line each: id, title, summary and source.
     fn background(workspace: &Workspace, store: &dyn Store, id: &str) -> Result<Vec<String>> {
         let wikis = workspace.sources_with_role(SourceRole::Background);
+        let behaviours = Behaviours::load(workspace, store)?;
         let mut lines = Vec::new();
         for edge in store.edges_of(id)? {
             if edge.predicate != wiki::ABOUT || edge.object != id || !edge.sources.iter().any(|p| wikis.contains(&p.source_id)) {
@@ -727,7 +729,7 @@ impl Graph {
                 sources: edge.sources.clone(),
             };
             let title = view.text(vocab::LABEL).unwrap_or(&edge.subject);
-            let summary = compact::summary(&view).map(|s| format!(": {s}")).unwrap_or_default();
+            let summary = compact::summary(&view, &behaviours).map(|s| format!(": {s}")).unwrap_or_default();
             let marker = view.text(wiki::INSTRUCTION_LIKE_TEXT).map(compact::instruction_marker).unwrap_or_default();
             lines.push(format!("{} \"{title}\"{summary} {}{marker}", edge.subject, compact::sources(&value)));
         }
@@ -780,6 +782,7 @@ impl Graph {
         let limit = req.limit.unwrap_or(10).clamp(1, MAX_SEARCH) as usize;
         self.read(|ws, store| {
             let candidates = store.search(&req.query, limit * 5)?;
+            let behaviours = Behaviours::load(ws, store)?;
             let mut hits = Vec::new();
             for candidate in candidates {
                 let view = Self::resolve(ws, store, &candidate.id, None)?;
@@ -789,7 +792,7 @@ impl Graph {
                 }
                 hits.push(SearchHit {
                     label: view.text(vocab::LABEL).filter(|l| *l != candidate.id).map(str::to_string),
-                    summary: compact::summary(&view),
+                    summary: compact::summary(&view, &behaviours),
                     has_unresolved_conflict: view.has_unresolved_conflict(),
                     score: candidate.score,
                     id: candidate.id,
@@ -863,6 +866,7 @@ impl Graph {
         self.read(|ws, store| {
             let include = Self::include(ws, req.include);
             let team = compact::shown_sources(ws, store)?;
+            let behaviours = Behaviours::load(ws, store)?;
             let issue_scope = match req.known_issues.unwrap_or_default() {
                 IssueScope::Open => Scope::Current(now_rfc3339()),
                 IssueScope::All => Scope::All,
@@ -932,7 +936,7 @@ impl Graph {
                     for edge in store.edges_at(node, &now)? {
                         // Known issues reach an entity through `affects`; they are
                         // listed under `known_issues`, which leaves out fixed ones.
-                        if edge.predicate == vocab::TYPE || (edge.predicate == issues::AFFECTS && edge.object == *node) {
+                        if edge.predicate == vocab::TYPE || (behaviours.targets(&edge.predicate) && edge.object == *node) {
                             continue;
                         }
                         let qualifiers = serde_json::to_string(&edge.qualifiers)?;

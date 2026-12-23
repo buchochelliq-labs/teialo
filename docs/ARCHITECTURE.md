@@ -44,22 +44,52 @@ every source. On a single-valued predicate, distinct values form a conflict:
 - `proposed` claims appear under `pending` and never as values.
 - `as_of` filters by claim validity (defaults to now in the MCP server).
 
-Known issues (`KnownIssue` entities in the core schema) have a lifecycle:
-`status` (open, fixed, wont_fix), `ticket`, `since`, `fixed_in`, `workaround`,
-and `affects` relations to assets or columns whose `valid` range is when the
-issue affected them. The digest and `ontology_context` list the issues on the
-entities they show that are not fixed and affect them now, under "Known
-issues", never as relationships to follow; fixed ones only when asked
-(`--fixed-issues`, `known_issues: all`), and `ontology_entity` with `as_of`
-lists the issues that applied then.
+### What a type is for
 
-Team-wide standards are `ModellingStandard` and `Decision` entities with no
-`applies_to`, or with `applies_to` only `concept:any-model`. Looking up a model
-never leads to them, so `ontology_context` and `ontology_entity` list them under
-`team_standards` with every answer (at most ten), as the digest lists every
-standard. A standard that another team-wide standard `refines` is left out:
-the team's narrower rule replaces the general one, which stays a relationship
-away.
+Teialo's code knows no domain. The core vocabulary is generic (`onto:type`,
+`label`, `definition`, `alias`, `cardinality`, `range`, `subtype_of`, and the
+wiki's `Document`, `about` and `links_to`). What a type's entities are *for*
+is said by a pack, as a **behaviour** of the type:
+
+```yaml
+behaviours:
+  - section: Standards and decisions      # where the digest and the wiki list them
+    dir: standards                        # the wiki folder (by default, from the title)
+    order: 30                             # among the sections, lowest first
+    types: [ModellingStandard, Decision]
+    always_on: { unless: applies_to, except: [concept:any-model], replaced_by: refines }
+  - section: Known issues
+    types: [KnownIssue]
+    order: 40
+    lifecycle: { targets: affects, closed: [fixed], details: [since, fixed_in, ticket], notes: [workaround] }
+```
+
+| Behaviour | What follows |
+|---|---|
+| `section` (with `order`, `dir`, `ids`) | The digest and the wiki list the type's entities under this title. `ids` adds entities by id prefix (`model.`). An entity in no section is under "Other". |
+| `parts: true` | The section for parts of entities (`<entity>#<part>`, such as columns). The wiki lists them on their entity's page under this title. |
+| `glossary` | The overview lists the entities as the terms people use, with their aliases and, given `represented_by`, what stands for them. |
+| `always_on` | The entities come with every answer (`team_standards`, at most ten), as the digest lists them all. One that the `unless` relationship ties to particular entities is reached through those instead, unless the target is one of `except`. One that another points to with `replaced_by` is left out: the narrower rule replaces the general one, which stays a relationship away. |
+| `lifecycle` | The entities are open or closed, and `targets` relates them to what they affect, with a `valid` range for when. The digest and `ontology_context` list those that are not `closed` and affect an entity now (`known_issues`), never as relationships to follow; closed ones only when asked (`--fixed-issues`, `known_issues: all`), and `ontology_entity` with `as_of` lists those that applied then. `status` names the predicate for the state, `open` the state of one that states none, `words` how to write a state, `details` and `notes` the predicates a line shows. |
+
+A predicate marked `summary: true` is part of an entity's one-line summary in
+search hits (`grain`).
+
+A behaviour is one `onto:behaviour` claim about the type, so a host can state
+it without a pack, and the source priority settles a disagreement like any
+other. It is Teialo's to read, so the one-line facts leave it out; the full
+view has it. Types that share a section's title share the section.
+
+`packs/data-modelling` states the behaviours above for the data-modelling
+types, with `KnownIssue`, `ModellingStandard`, `Decision`, `BusinessConcept`,
+`DataAsset` and `Attribute`; its answers are the original implementation's
+(`crates/teialo-testkit/tests/golden.rs`). `packs/software-architecture` is an
+example with none of those types. A workspace that uses the data-modelling
+types without that pack must state their behaviours itself.
+
+The answers' field names (`known_issues`, `team_standards`, the overview's
+`concepts` and `standards`) are kept for every domain, so clients written for
+the original implementation keep working.
 
 Cardinality comes from `onto:cardinality` claims, then built-ins. Otherwise
 literal-valued predicates are single-valued and relations are multi-valued.
