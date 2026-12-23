@@ -10,8 +10,8 @@ move onto Teialo later.
 | Area | open-data-suite-ontology | Teialo | Why | Issue |
 |---|---|---|---|---|
 | Crates | `onto-core`, `onto-store`, `onto-workspace`, `onto-mcp`, `onto-testkit`, `onto-ods`, `onto-cli` | `teialo-core`, `teialo-store`, `teialo-workspace`, `teialo-mcp`, `teialo-testkit`, `teialo` | The new name. Versions restart at 0.1.0. The `onto-*` crates on crates.io belong to ODS and are left as they are. | #3 |
-| Command | `onto` | `teialo` | The new name. | #3 |
-| Config and lock | `onto.toml`, `onto.lock` | `teialo.toml`, `teialo.lock` | The new name. Reading the old names too is undecided; it would ease ODS's move. | #3 |
+| Command | `onto` | `teialo` | The new name. It has no shorter alias: one can be added later, and one taken away would break scripts. | #3 |
+| Config and lock | `onto.toml`, `onto.lock` | `teialo.toml`, `teialo.lock` | The new name. Teialo does not read the old names: a project that moves over renames the two files and `.onto/` once. | #3 |
 | Machine-local state | `.onto/` | `.teialo/` | The new name. | #3 |
 | Environment variables | `ONTO_*` | `TEIALO_*` | The new name. | #3 |
 | MCP server and plugin name | `onto` | `teialo` | The new name. Claude Code's tool prefix follows: `mcp__teialo__…`. | #3 |

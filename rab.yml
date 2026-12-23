@@ -11,7 +11,7 @@
 
 packages:
   # The library crates and the CLI on crates.io, each after the crates it depends on
-  # (`cargo install teialo` installs the `teialo` command; the name `teialo` is taken).
+  # (`cargo install teialo` installs the `teialo` command: the CLI's crate is named `teialo`).
   - name: teialo-core
     registry: crates.io
     manifest: crates/teialo-core/Cargo.toml
