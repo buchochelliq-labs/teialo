@@ -11,6 +11,7 @@
 | How is curated context shared across a team? | Through git now; a hosted service later. Raw episodes stay on the machine; curated claims are shared as `inferred` packs and promoted to `reviewed` by a person in a PR. |
 | Facts from external sources | Each person syncs them independently into their own `.teialo/`, with their own access. They are never committed or shared; shared files refer to external facts by id only. |
 | How do programs ask? | Through one type, `Graph` (`teialo::Graph`): blocking calls that return typed values. The MCP tools and the `teialo` command call the same methods, so an agent, a person and a host program get the same answer. A host that cannot start a process (a phone app) builds a graph from its own sources, which touches no file; see [EMBEDDING.md](EMBEDDING.md). Errors carry a stable code. |
+| Who may see what? | By default everyone who can read a graph sees all of it, and access is each person syncing with their own credentials. A host that serves many people from one graph states a scope on the facts or entities that are restricted (`onto:scope`) and asks through `Graph::for_reader`. The reader's graph answers from a copy that holds only what they may see, so no question can return the rest, and the test compares its answers with a graph that never held the hidden facts. Teialo gives scopes no meaning: the host decides who holds one. |
 | UX | Deferred. The CLI and MCP server come first. |
 | Python | PyO3 bindings later. Python providers can already plug in today as `command` sources. |
 

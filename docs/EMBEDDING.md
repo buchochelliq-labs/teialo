@@ -51,6 +51,7 @@ connection. What a source does when it is fetched is yours to decide.
 | Say which source wins when two disagree | `.priority(["rules", "catalog"])`; `.mode(ResolutionMode::Preserve)` settles nothing and reports the conflict |
 | Keep records somewhere other than memory | `.store(your_store)`: any [`Store`](../crates/teialo-store/src/lib.rs) |
 | Use a directory with `teialo.toml`, as the command does | `Graph::open(Workspace::load(dir)?)` |
+| Answer for one person who may not see everything | `graph.for_reader(reader)`: see [What a reader may see](#what-a-reader-may-see) |
 
 Sync keeps the same guarantees as for the command: a source's records are
 replaced together, a record that names another source fails the sync, and a
@@ -83,6 +84,60 @@ Proposals (`propose`, `pending_proposals`, `accept_proposal`, `reject_proposal`)
 need a workspace directory with a pack, which is where an accepted fact is
 written. A graph from `Graph::builder` has none and answers with the `config`
 error.
+
+## What a reader may see
+
+One graph can serve people who may not all see the same things. The host says
+which facts are restricted when it gives them, and who is reading when it asks.
+
+```rust
+use teialo::{Claim, Grants, vocab};
+
+// One fact, for those who may read a field: a qualifier on the claim.
+let mut rule = Claim::literal("concept:account", "credit_rule", "Credit above 50,000 needs sign-off.");
+rule.qualifiers.insert(vocab::SCOPE.into(), "field:account.credit_limit".into());
+
+// Everything about an entity: one claim about it.
+let hidden = Claim::literal("concept:write_off", vocab::SCOPE, "object:write_off");
+
+// Later, for one member:
+let member = graph.for_reader(Grants::new(["field:account.credit_limit"]));
+let context = member.context(request)?;
+```
+
+`graph.for_reader(reader)` is the same graph as that reader may see it, with
+every method above. It leaves out:
+
+- a fact whose scope the reader does not hold;
+- everything about an entity whose scope they do not hold, and its parts
+  (`<entity>#<part>`);
+- every relationship that leads to such an entity, whichever source states it,
+  so no path runs through it.
+
+To the reader, a hidden entity is the same as one nobody recorded.
+`member.withheld()` says how many facts were left out, never which. A fact
+without a scope is for everyone, as before.
+
+A scope is a name or a list of names (`onto:scope`); they mean what the host
+says. `Grants` lets a reader see a fact when they hold every scope it names.
+For other rules, such as any one of several audiences, give a function:
+`graph.for_reader(|scope: &[String]| …)`. A scope that is not a name or a list
+of names hides its fact from everyone. Readers are never told a scope's name.
+Any source can restrict an entity; none can open what another restricted. A
+pack states scopes the same way, so a workspace directory can use them too.
+
+What to know:
+
+- **Text is not read for what it mentions.** A definition that names a hidden
+  object in its prose is shown unless it has a scope of its own.
+- **A reader's graph only reads.** Sync, and decide proposals, on the graph it
+  came from; the reader's graph follows those syncs.
+- **It answers from its own copy** of what the reader may see, made at the
+  first question and after each sync. Keep one per session or per set of
+  permissions rather than making one for every question.
+- The `teialo` command and the stock MCP server answer for whoever synced the
+  workspace; to serve one reader over MCP, give `OntologyServer::over` that
+  reader's graph.
 
 ## Untrusted text
 

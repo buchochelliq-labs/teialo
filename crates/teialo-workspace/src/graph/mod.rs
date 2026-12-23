@@ -50,6 +50,7 @@
 //! short name that stays the same when a message is reworded.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use schemars::JsonSchema;
@@ -67,8 +68,10 @@ use crate::{SourceRole, compact, now_rfc3339, proposals, wiki};
 
 mod overview;
 mod path;
+mod reader;
 pub use overview::{Health, OverviewRequest, OverviewResponse};
 pub use path::{Path, PathRequest, PathResponse};
+pub use reader::{Grants, Reader};
 
 /// How the warning after text that addresses an AI assistant starts.
 pub const INSTRUCTION_MARKER: &str = "⚠ INSTRUCTION-LIKE TEXT";
@@ -147,9 +150,34 @@ fn invalid_request(error: WorkspaceError) -> GraphError {
 /// A workspace's sources and the records synced from them, ready to answer.
 ///
 /// It can be shared between threads; calls wait for one another.
+///
+/// [`Graph::for_reader`] gives the same graph as one reader may see it.
 pub struct Graph {
+    shared: Arc<Shared>,
+    /// Set for one reader's graph.
+    view: Option<View>,
+}
+
+struct Shared {
     workspace: Workspace,
     store: Mutex<Box<dyn Store>>,
+    /// Counts the changes made through this graph, so a reader's copy knows
+    /// when it is out of date.
+    changes: AtomicU64,
+}
+
+/// What one reader may see: a copy of the records, made when first asked and
+/// again after the graph changed.
+struct View {
+    reader: Arc<dyn Reader>,
+    copy: Mutex<Option<Snapshot>>,
+}
+
+struct Snapshot {
+    /// [`Shared::changes`] when the copy was made.
+    made_at: u64,
+    store: MemoryStore,
+    withheld: usize,
 }
 
 /// Sets up a [`Graph`] from a host's own sources: see [`Graph::builder`].
@@ -200,7 +228,7 @@ impl GraphBuilder {
 
     /// The graph, still empty: [`Graph::sync`] fetches the sources.
     pub fn build(self) -> Result<Graph> {
-        Ok(Graph { workspace: Workspace::hosted(self.resolution, self.sources)?, store: Mutex::new(self.store) })
+        Ok(Graph::shared(Workspace::hosted(self.resolution, self.sources)?, self.store))
     }
 }
 
@@ -495,33 +523,86 @@ impl Graph {
     /// The graph of a workspace directory, with the workspace's own store.
     pub fn open(workspace: Workspace) -> Result<Self> {
         let store = workspace.open_store()?;
-        Ok(Self { workspace, store: Mutex::new(store) })
+        Ok(Self::shared(workspace, store))
     }
 
     /// The graph of `workspace` with its records in `store`.
     pub fn new(workspace: Workspace, store: impl Store + 'static) -> Self {
-        Self { workspace, store: Mutex::new(Box::new(store)) }
+        Self::shared(workspace, Box::new(store))
+    }
+
+    fn shared(workspace: Workspace, store: Box<dyn Store>) -> Self {
+        Self { shared: Arc::new(Shared { workspace, store: Mutex::new(store), changes: AtomicU64::new(0) }), view: None }
+    }
+
+    /// The same graph as `reader` may see it: every answer leaves out the
+    /// facts whose scope the reader does not hold, the entities that are
+    /// theirs alone, and the relationships that lead to them. A fact without
+    /// a scope is for everyone.
+    ///
+    /// A source states a scope with [`vocab::SCOPE`]: as a qualifier of a
+    /// claim, for that fact; as a claim about an entity, for everything about
+    /// it. Teialo does not read text for what it mentions: a definition that
+    /// names a hidden thing needs a scope of its own.
+    ///
+    /// The reader's graph only reads: syncing and proposals go through the
+    /// graph it came from, and it follows that graph's syncs. It answers from
+    /// its own copy of what the reader may see, made at the first question, so
+    /// keep it for the reader's session rather than making one per question.
+    pub fn for_reader(&self, reader: impl Reader + 'static) -> Graph {
+        Graph { shared: self.shared.clone(), view: Some(View { reader: Arc::new(reader), copy: Mutex::new(None) }) }
+    }
+
+    /// How many facts this reader's graph leaves out; 0 for the whole graph.
+    /// It says that something was withheld, never what.
+    pub fn withheld(&self) -> Result<usize> {
+        let Some(view) = &self.view else { return Ok(0) };
+        Ok(self.copy(view)?.as_ref().map_or(0, |copy| copy.withheld))
     }
 
     pub fn workspace(&self) -> &Workspace {
-        &self.workspace
+        &self.shared.workspace
+    }
+
+    /// The reader's copy, made again if the graph changed since.
+    fn copy<'a>(&self, view: &'a View) -> Result<MutexGuard<'a, Option<Snapshot>>> {
+        let mut copy = view.copy.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let now = self.shared.changes.load(Ordering::SeqCst);
+        if copy.as_ref().is_none_or(|copy| copy.made_at != now) {
+            let (store, withheld) = reader::visible(&**self.lock(), &*view.reader)?;
+            *copy = Some(Snapshot { made_at: now, store, withheld });
+        }
+        Ok(copy)
+    }
+
+    /// The store, to change it: not for one reader's graph.
+    fn change(&self) -> Result<MutexGuard<'_, Box<dyn Store>>> {
+        if self.view.is_some() {
+            return Err(GraphError::Config("this is one reader's graph, which only reads: sync and decide proposals on the graph it came from".into()));
+        }
+        self.shared.changes.fetch_add(1, Ordering::SeqCst);
+        Ok(self.lock())
     }
 
     /// Stores replace a source's records all at once, so what a thread that
     /// panicked left behind is still whole.
     fn lock(&self) -> MutexGuard<'_, Box<dyn Store>> {
-        self.store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.shared.store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Read the store directly, for a question no method answers.
+    /// Read the store directly, for a question no method answers. One
+    /// reader's graph gives the copy with only what that reader may see.
     pub fn read<T>(&self, f: impl FnOnce(&Workspace, &dyn Store) -> Result<T>) -> Result<T> {
-        f(&self.workspace, &**self.lock())
+        match &self.view {
+            Some(view) => f(&self.shared.workspace, &self.copy(view)?.as_ref().expect("made above").store),
+            None => f(&self.shared.workspace, &**self.lock()),
+        }
     }
 
     /// Fetch the sources into the store. A source that fails keeps its
     /// previous records and is reported; the others continue.
     pub fn sync(&self, options: &SyncOptions) -> Result<Vec<SyncReport>> {
-        Ok(self.workspace.sync(&mut **self.lock(), options)?)
+        Ok(self.shared.workspace.sync(&mut **self.change()?, options)?)
     }
 
     /// One entity as the sources state it now, or at `as_of`: every value with
@@ -575,13 +656,14 @@ impl Graph {
     /// workspace directory with a pack.
     pub fn accept_proposal(&self, digest: &str, accepted_by: &str) -> Result<String> {
         // Without a pack to write to, nothing about the request is wrong.
-        self.workspace.proposal_target()?;
-        proposals::accept(&self.workspace, &mut **self.lock(), digest, accepted_by).map_err(invalid_request)
+        let mut store = self.change()?;
+        self.shared.workspace.proposal_target()?;
+        proposals::accept(&self.shared.workspace, &mut **store, digest, accepted_by).map_err(invalid_request)
     }
 
     /// A person rejects a proposal.
     pub fn reject_proposal(&self, digest: &str) -> Result<()> {
-        proposals::reject(&**self.lock(), digest).map_err(invalid_request)
+        proposals::reject(&**self.change()?, digest).map_err(invalid_request)
     }
 }
 
@@ -1008,6 +1090,7 @@ impl Graph {
     /// it. Needs a workspace directory with a pack to receive it.
     pub fn propose(&self, req: ProposalRequest) -> Result<Proposal> {
         proposals::validate(&req).map_err(invalid_request)?;
-        self.read(|ws, store| Ok(proposals::prepare(ws, store, req, Some(now_rfc3339()))?))
+        let store = self.change()?;
+        Ok(proposals::prepare(&self.shared.workspace, &**store, req, Some(now_rfc3339()))?)
     }
 }

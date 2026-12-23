@@ -7,6 +7,10 @@ pub const ALIAS: &str = "onto:alias";
 pub const SUBTYPE_OF: &str = "onto:subtype_of";
 pub const CARDINALITY: &str = "onto:cardinality";
 pub const RANGE: &str = "onto:range";
+/// Who may read: as a qualifier, the scope of that one claim; as a predicate,
+/// the scope of everything about its subject. The value is a name or a list
+/// of names, which mean what the host says they mean.
+pub const SCOPE: &str = "onto:scope";
 
 pub const PREDICATE_TYPE: &str = "onto:Predicate";
 pub const TYPE_TYPE: &str = "onto:Type";

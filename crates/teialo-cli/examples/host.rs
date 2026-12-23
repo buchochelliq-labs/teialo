@@ -6,7 +6,7 @@
 //! ```
 
 use teialo::{Authority, Claim, ContextRequest, DigestOptions, EntityRequest, Graph, GraphError, Layer, SearchRequest, SourceRole, vocab};
-use teialo::{FixedSource, SyncOutcome};
+use teialo::{FixedSource, Grants, SyncOutcome};
 
 fn main() -> Result<(), GraphError> {
     // What the workspace's admins wrote down: reviewed by people.
@@ -20,6 +20,13 @@ fn main() -> Result<(), GraphError> {
         Claim::literal("concept:contact", vocab::LABEL, "Contact"),
         Claim::literal("concept:contact", vocab::DEFINITION, "A person at an account. One contact per account is the billing contact."),
         Claim::relation("concept:contact", "works_at", "concept:account"),
+        // Only for members who may read the credit limit field.
+        for_scope("field:account.credit_limit", Claim::literal("concept:account", "credit_rule", "Credit above 50,000 needs the CFO's sign-off.")),
+        // A whole object only the finance team sees, and what leads to it.
+        Claim::literal("concept:write_off", vocab::SCOPE, "object:write_off"),
+        Claim::literal("concept:write_off", vocab::LABEL, "Write-off"),
+        Claim::literal("concept:write_off", vocab::DEFINITION, "A debt we no longer expect an account to pay."),
+        Claim::relation("concept:account", "may_have", "concept:write_off"),
     ];
     // What the app reads from its own schema: structure, which the app
     // already shows, so answers leave it out unless asked.
@@ -68,7 +75,28 @@ fn main() -> Result<(), GraphError> {
     let missing = graph.entity(EntityRequest { id: "concept:acount".into(), ..Default::default() })?;
     println!("\nconcept:acount found: {}; did you mean {}?", missing.found, missing.suggestions.join(", "));
 
-    // The whole of it as Markdown, to put in front of a model.
-    println!("\ndigest\n{}", graph.digest(&DigestOptions::default())?);
+    // One member's assistant is told only what that member may see. The
+    // host says what the member holds; every question then leaves the rest out.
+    let entity = |graph: &Graph, id: &str| graph.entity(EntityRequest { id: id.into(), ..Default::default() });
+    for (who, grants) in
+        [("a sales member", Grants::new(["field:account.name"])), ("a finance member", Grants::new(["field:account.credit_limit", "object:write_off"]))]
+    {
+        let member = graph.for_reader(grants);
+        println!("\nconcept:account for {who} ({} facts withheld)", member.withheld()?);
+        for fact in entity(&member, "concept:account")?.facts {
+            println!("  {fact}");
+        }
+        println!("  concept:write_off found: {}", entity(&member, "concept:write_off")?.found);
+    }
+
+    // The whole of it as Markdown, to put in front of a model: here, for a
+    // member who holds no scope.
+    println!("\ndigest\n{}", graph.for_reader(Grants::default()).digest(&DigestOptions::default())?);
     Ok(())
+}
+
+/// `claim`, for readers who hold `scope`.
+fn for_scope(scope: &str, mut claim: Claim) -> Claim {
+    claim.qualifiers.insert(vocab::SCOPE.into(), scope.into());
+    claim
 }
