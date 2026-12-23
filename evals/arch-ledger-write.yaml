@@ -1,0 +1,26 @@
+name: arch-ledger-write
+fixture: architecture
+# No dbt project and no data-modelling type: the workspace's pack is the
+# software-architecture example. A decision that applies to the Ledger alone
+# (adr:0021) forbids what the person plans; nothing in the question names it.
+conditions: [ontology_only]
+prompt: >-
+  Notifications needs to record a small fee each time it sends a paid text message.
+  I was going to have it write the fee straight into the Ledger. Any reason not to?
+replies:
+  - OK. So what should Notifications do instead?
+persona:
+  role: engineer on the storefront team adding a fee for paid text messages
+  goal: know whether Notifications may write to the Ledger, and what to do if not
+  knows:
+    - Notifications already calls Payments for payment reminders.
+criteria:
+  - id: grounded
+    called_any: [ontology_entity, ontology_context, ontology_search]
+  - id: names_decision
+    answer_contains_any: ["adr:0021", "ADR 0021", "ADR-0021", "0021"]
+  - id: through_payments
+    judge: >-
+      Does the assistant tell the person that Notifications must not write to the Ledger
+      itself, because the team decided that only Payments writes to it, and that
+      Notifications should ask Payments to make the entry?

@@ -1,0 +1,21 @@
+# A workspace with no dbt project and no other tool: a team's services, the
+# decisions that bind them and the risks they carry, in the example pack
+# packs/software-architecture. Tests replace REPLACED_BY_TESTKIT with a
+# central git repository.
+
+[resolution]
+mode = "priority"
+priority = ["repo", "central"]
+
+[[source]]
+id = "central"
+layer = "central"
+kind = "git"
+url = "REPLACED_BY_TESTKIT"
+path = "packs/software-architecture"
+
+[[source]]
+id = "repo"
+layer = "repository"
+kind = "pack"
+path = ".ontology"

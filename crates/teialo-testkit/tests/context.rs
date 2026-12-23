@@ -1,6 +1,8 @@
 //! ontology_context: one call for several entities and their relationships,
 //! within a character budget that covers everything it returns.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::json;
 use teialo_testkit::{Fixture, Session};
 

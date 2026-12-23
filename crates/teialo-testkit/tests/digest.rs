@@ -1,5 +1,7 @@
 //! The context digest: the team's agreed facts, compact and budgeted.
 
+#![cfg(feature = "sessions")]
+
 use teialo_core::Object;
 use teialo_testkit::Fixture;
 use teialo_testkit::fixture::ods_available;

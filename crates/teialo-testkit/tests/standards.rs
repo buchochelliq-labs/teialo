@@ -3,6 +3,8 @@
 //! every answer, as the digest does. Without this, an agent that looks up the
 //! models it is asked about never meets it.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::{Value, json};
 use teialo_testkit::{Fixture, Session};
 use teialo_workspace::{SyncOptions, SyncOutcome};

@@ -139,6 +139,29 @@ What to know:
   workspace; to serve one reader over MCP, give `OntologyServer::over` that
   reader's graph.
 
+## Testing your program
+
+Add `teialo-testkit` as a dev-dependency, with no features. It builds a graph
+in a few lines, in memory, with a fixed clock, and keeps what the graph
+answers as snapshots beside your tests:
+
+```rust
+use teialo_testkit::{assert_snapshot, graph};
+
+let cases = graph()
+    .is_a("matter:acme-v-globex", "Matter")
+    .label("matter:acme-v-globex", "Acme v. Globex")
+    .link("matter:acme-v-globex", "client", "party:acme")
+    .build();
+assert_snapshot!("acme", cases.show_entity("matter:acme-v-globex"));
+```
+
+The fixture is a `Graph`, so it can be given to the code under test. See
+[the test kit's README](../crates/teialo-testkit/README.md) and
+[`examples/fixture-api`](../examples/fixture-api), a project tested this way.
+For a test of your own, `Graph::builder().at(time)` fixes the clock of any
+graph.
+
 ## Untrusted text
 
 Facts are text that people and tools wrote, so treat what comes back as

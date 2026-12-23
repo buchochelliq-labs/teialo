@@ -66,6 +66,8 @@ pub struct Workspace {
     /// Whether the workspace is a directory with `teialo.toml`, `teialo.lock`
     /// and `.teialo/`. A hosted one reads and writes no file.
     files: bool,
+    /// The time every answer and sync takes as now: see [`Workspace::at`].
+    clock: Option<String>,
 }
 
 /// A source a host program passes to [`Workspace::hosted`].
@@ -154,7 +156,7 @@ impl Workspace {
             let kind = kinds.get(&source.kind).map_err(|e| invalid(e.to_string()))?;
             sources.insert(source.id.clone(), kind.configure(&source.settings).map_err(invalid)?);
         }
-        Ok(Self { root, config, disabled: applied.disabled, sources, own_commands: applied.own_commands, store_opener: None, files: true })
+        Ok(Self { root, config, disabled: applied.disabled, sources, own_commands: applied.own_commands, store_opener: None, files: true, clock: None })
     }
 
     /// A workspace a host program assembles from its own sources, with no
@@ -172,7 +174,20 @@ impl Workspace {
         };
         validate(&config)?;
         let sources = sources.into_iter().map(|s| (s.info.id.clone(), Box::new(s) as Box<dyn ConfiguredSource>)).collect();
-        Ok(Self { root: PathBuf::new(), config, disabled: Vec::new(), sources, own_commands: Vec::new(), store_opener: None, files: false })
+        Ok(Self { root: PathBuf::new(), config, disabled: Vec::new(), sources, own_commands: Vec::new(), store_opener: None, files: false, clock: None })
+    }
+
+    /// Answer and sync as if it were `time` (RFC 3339): what holds, what has
+    /// ended, and the time a sync records. For tests, whose answers are then
+    /// the same on every run.
+    pub fn at(mut self, time: impl Into<String>) -> Self {
+        self.clock = Some(time.into());
+        self
+    }
+
+    /// The time taken as now: the clock's, unless [`Workspace::at`] set one.
+    pub fn now(&self) -> String {
+        self.clock.clone().unwrap_or_else(now_rfc3339)
     }
 
     pub fn state_dir(&self) -> PathBuf {
@@ -348,7 +363,7 @@ impl Workspace {
             background: &self.sources_with_role(SourceRole::Background),
             pinned: pin.filter(|_| locked).map(|p| p.commit.clone()),
         })?;
-        let retrieved_at = now_rfc3339();
+        let retrieved_at = self.now();
         let mut records = Vec::new();
         let mut cursor: Option<String> = None;
         let mut version = None;

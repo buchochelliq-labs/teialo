@@ -347,6 +347,54 @@ impl Source for PackSource {
     }
 }
 
+/// A pack held as text: the same YAML as a pack directory's files, for a host
+/// or a test that has no files.
+pub struct PackText {
+    id: String,
+    layer: Layer,
+    authority: Option<Authority>,
+    files: Vec<(String, String)>,
+}
+
+impl PackText {
+    pub fn new(id: impl Into<String>, layer: Layer) -> Self {
+        Self { id: id.into(), layer, authority: None, files: Vec::new() }
+    }
+
+    /// The authority of what the pack states, where a claim does not give its
+    /// own. By default the layer's, as for a pack directory.
+    pub fn authority(mut self, authority: Authority) -> Self {
+        self.authority = Some(authority);
+        self
+    }
+
+    /// Add a file's text. `name` is what a fact's locator shows.
+    pub fn file(mut self, name: impl Into<String>, yaml: impl Into<String>) -> Self {
+        self.files.push((name.into(), yaml.into()));
+        self
+    }
+}
+
+impl Source for PackText {
+    fn info(&self) -> SourceInfo {
+        SourceInfo { id: self.id.clone(), kind: "pack".into(), layer: self.layer }
+    }
+
+    fn fetch(&self, _cursor: Option<&str>) -> Result<Page, SourceError> {
+        let pack = PackSource::new(&self.id, self.layer, "");
+        let authority = self.authority.unwrap_or_else(|| pack.default_authority());
+        let mut records = Vec::new();
+        let mut hash_input = Vec::new();
+        for (name, text) in &self.files {
+            hash_input.extend_from_slice(name.as_bytes());
+            hash_input.extend_from_slice(text.as_bytes());
+            let file: PackFile = serde_norway::from_str(text).map_err(|e| pack.invalid(format!("{name}: {e}")))?;
+            pack.expand(name, file, authority, &mut records)?;
+        }
+        Ok(Page { records, next_cursor: None, version: Some(format!("sha256:{}", hex_sha256(&hash_input))) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

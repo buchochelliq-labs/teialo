@@ -161,13 +161,14 @@ fact, edit the source it cites.
 | `crates/teialo-workspace` | `teialo.toml`, pack format, git/pack/wiki/command sources, `teialo.lock`, sync, proposal review, and `Graph`: every question the command and the MCP server answer |
 | `crates/teialo-mcp` | MCP server (`rmcp`, stdio): each tool is a `Graph` method |
 | `crates/teialo-cli` | The `teialo` binary, and the `teialo` library for a program that has Teialo inside it ([EMBEDDING.md](EMBEDDING.md)) |
-| `crates/teialo-testkit` | Fixtures, scripted scenarios, replay, model-driven episodes |
+| `crates/teialo-testkit` | The test kit. Without features: a graph in a few lines for another project's tests, with snapshots ([its README](../crates/teialo-testkit/README.md)). With `sessions` and `llm`: fixture workspaces, scripted scenarios, replay, model-driven episodes |
 | `examples/opendatasuite` | OpenDataSuite as an external source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `packs/data-modelling` | The central pack: the data-modelling vocabulary, what its types are for (sections, standards with every answer, known issues), and example concepts |
 | `packs/software-architecture` | An example pack for another domain, with no data-modelling types |
 | `skills/`, `agents/`, `.github/agents/` | Agent skills and the agent definition (Claude Code and Copilot formats), tested against the live tool list |
 | `scenarios/` | Scripted agent/human scenarios run on every PR |
-| `fixtures/` | Fixture workspaces |
+| `fixtures/` | Fixture workspaces. `architecture` has no dbt project or other tool |
+| `examples/fixture-api` | Another project's tests, with the test kit as their only dependency |
 
 ## Tests
 
@@ -176,6 +177,10 @@ cargo test --workspace --all-features
 # Fixtures keep their records in memory; to run on SQLite instead:
 TEIALO_TEST_STORE=sqlite cargo test --workspace --all-features
 ```
+
+To write a test's snapshots again after a change you meant (the files under
+`tests/golden/`, and any written with `assert_snapshot!`), run it with
+`TEIALO_SNAPSHOT=write` and read the difference before committing it.
 
 Three tiers share one session and transcript format:
 

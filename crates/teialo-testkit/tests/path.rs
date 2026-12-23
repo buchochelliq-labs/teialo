@@ -1,5 +1,7 @@
 //! ontology_path (#14): the shortest paths between two entities.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::{Value, json};
 use teialo_testkit::fixture::ods_available;
 use teialo_testkit::{Fixture, Session};

@@ -5,6 +5,8 @@
 //! Most of this needs the `ods` CLI (`pip install opendatasuite==0.0.2`, or `TEIALO_ODS_BIN`).
 //! CI installs it; locally the test skips with a message when it is missing.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::{Value, json};
 use teialo_testkit::fixture::{ods_available, repo_root};
 use teialo_testkit::{Fixture, Session, invariants};

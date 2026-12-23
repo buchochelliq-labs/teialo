@@ -172,7 +172,7 @@ fn front_matter(title: &str, id: Option<&str>, types: &[&str]) -> String {
 /// Every page of the wiki: path relative to the wiki root → contents.
 pub fn build(workspace: &Workspace, store: &dyn Store) -> Result<BTreeMap<String, String>> {
     let schema = workspace.schema(store)?;
-    let now = crate::now_rfc3339();
+    let now = workspace.now();
     let resolver = workspace.resolver(Some(now.clone()));
     let wikis = workspace.sources_with_role(SourceRole::Background);
     let behaviours = Behaviours::load(workspace, store)?;
@@ -306,7 +306,7 @@ fn entity_page(
 
     let mut referenced_by = Vec::new();
     let mut background = Vec::new();
-    for edge in store.edges_at(id, &crate::now_rfc3339())? {
+    for edge in store.edges_at(id, &workspace.now())? {
         if edge.object != *id || edge.subject == *id || edge.predicate == vocab::TYPE || behaviours.targets(&edge.predicate) {
             continue;
         }
@@ -350,7 +350,7 @@ fn entity_page(
     // a page of something with a lifecycle lists none.
     let mut open: BTreeMap<Place, Vec<String>> = BTreeMap::new();
     if behaviours.section(section).is_none_or(|s| s.lifecycle.is_none()) {
-        for issue in issues::known_issues(workspace, store, Some(std::slice::from_ref(id)), &Scope::Current(crate::now_rfc3339()))? {
+        for issue in issues::known_issues(workspace, store, Some(std::slice::from_ref(id)), &Scope::Current(workspace.now()))? {
             open.entry(issue.place).or_default().push(format!("- {}: {}\n", pages.link(&issue.id, path), inline(&issue.line)));
         }
     }

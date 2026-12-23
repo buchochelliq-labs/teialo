@@ -1,0 +1,36 @@
+# What this team agreed, beside the central pack's example system.
+entities:
+  # The central pack says tier 2. The team raised it after the March outage,
+  # and the team's source wins.
+  - id: service:ledger
+    properties: { tier: "1" }
+
+  - id: service:notifications
+    type: Service
+    label: Notifications
+    definition: Sends receipts and payment reminders by email and text message.
+    properties: { tier: "3", owned_by: team-storefront }
+    relations:
+      - { predicate: depends_on, target: service:payments }
+
+  - id: adr:0021
+    type: ArchitectureDecision
+    label: Only Payments writes to the Ledger
+    definition: No service but Payments writes to the Ledger. Another service that needs an entry asks Payments for it.
+    relations:
+      - { predicate: applies_to, target: service:ledger }
+
+  - id: adr:0023
+    type: ArchitectureDecision
+    label: Retries back off and stop after three attempts
+    definition: A caller retries a failed call at most three times, waiting one, four and sixteen seconds.
+
+  - id: risk:month-end-backlog
+    type: Risk
+    label: Ledger writes queue at month end
+    definition: At month end the Ledger takes up to ten minutes to accept an entry, so a balance read from it can be ten minutes old.
+    properties:
+      since: "2026-04-30"
+      mitigation: Read balances from Payments, which keeps its own running total.
+    relations:
+      - { predicate: threatens, target: service:ledger }

@@ -1,6 +1,8 @@
 //! ontology_overview: what kinds of things the graph holds and how they
 //! connect, for an agent that has no word to search for yet.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::{Value, json};
 use teialo_testkit::fixture::ods_available;
 use teialo_testkit::{Fixture, Session};

@@ -14,7 +14,7 @@ use teialo_core::{Authority, Claim, Layer, Object, Property, Provenance, Record,
 use teialo_store::{ProposalStatus, Store, StoredProposal};
 
 use crate::pack::{ClaimDef, PackFile};
-use crate::workspace::{Result, SyncOptions, Workspace, WorkspaceError, now_rfc3339};
+use crate::workspace::{Result, SyncOptions, Workspace, WorkspaceError};
 
 pub const ACCEPTED_FILE: &str = "accepted.yaml";
 const MAX_TEXT: usize = 4_000;
@@ -194,7 +194,7 @@ pub fn prepare(workspace: &Workspace, store: &dyn Store, request: ProposalReques
         store.put_proposal(&StoredProposal {
             digest: digest.clone(),
             status,
-            created_at: now_rfc3339(),
+            created_at: workspace.now(),
             payload: serde_json::to_value(&request).map_err(|e| invalid(e.to_string()))?,
         })?;
     }
@@ -258,7 +258,7 @@ pub fn accept(workspace: &Workspace, store: &mut dyn Store, digest: &str, accept
         PackFile::default()
     };
     let mut def = claim_def(&request, Some(digest), Some(accepted_by));
-    def.accepted_at = Some(now_rfc3339());
+    def.accepted_at = Some(workspace.now());
     file.claims.push(def);
     let body = serde_norway::to_string(&file).map_err(|e| invalid(e.to_string()))?;
     std::fs::write(&path, format!("# Accepted proposals. Written by `teialo proposals accept`; review in version control.\n{body}"))?;

@@ -3,6 +3,8 @@
 //! `teialo-store` checks each one alone; CI also runs every test here with
 //! `TEIALO_TEST_STORE` set to each.)
 
+#![cfg(feature = "sessions")]
+
 use std::collections::BTreeSet;
 
 use teialo_core::vocab;

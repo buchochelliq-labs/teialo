@@ -1,0 +1,59 @@
+name: a workspace with no data-modelling types answers from its own pack
+fixture: architecture
+steps:
+  - human: "I'm adding a refunds endpoint to Payments. What binds me?"
+
+  # The kinds of thing recorded are the pack's, not data modelling's.
+  - call: ontology_overview
+    expect:
+      - { path: /types, contains: "Service (4)" }
+      - { path: /types, contains: "ArchitectureDecision (5)" }
+      - { path: /types, not_contains: "BusinessConcept" }
+      - { path: /standards, contains: "adr:0011" }
+      - { path: /standards, contains: "adr:0023" }
+
+  # A decision that comes with every answer does so here; one that applies to
+  # the Ledger alone does not (it is a relationship of the Ledger's, below); a
+  # decision that was superseded is left out.
+  - call: ontology_entity
+    args: { id: "service:payments" }
+    expect:
+      - { path: /found, equals: true }
+      - { path: /facts, contains: "depends_on → service:ledger" }
+      - { path: /team_standards, contains: "adr:0011" }
+      - { path: /team_standards, contains: "adr:0023" }
+      - { path: /team_standards, not_contains: "adr:0004" }
+      - { path: /team_standards, not_contains: "adr:0021" }
+      # A risk has a lifecycle: the open one is listed.
+      - { path: /known_issues, contains: "risk:single-region" }
+      - { path: /known_issues, contains: "open" }
+
+  # The team's source wins over the central pack, and both are kept.
+  - call: ontology_entity
+    args: { id: "service:ledger" }
+    expect:
+      - { path: /facts, contains: "tier: sources disagree (settled by source priority in favour of repo)" }
+      - { path: /known_issues, contains: "risk:month-end-backlog" }
+
+  # A risk that was mitigated is no longer listed against what it threatened.
+  - call: ontology_entity
+    args: { id: "service:checkout" }
+    expect:
+      - { path: "", not_contains: "risk:tls-expiry" }
+
+  # A search hit's line has the predicate the pack marks for summaries.
+  - call: ontology_search
+    args: { query: receipts }
+    expect:
+      - { path: /hits/0/id, equals: "service:notifications" }
+      - { path: /hits/0/summary, contains: "tier: 3" }
+
+  # One call for two services and what relates them, with the decisions that
+  # apply to the Ledger alone.
+  - call: ontology_context
+    args: { ids: ["service:checkout", "service:ledger"] }
+    expect:
+      - { path: /relationships, contains: "service:payments depends_on → service:ledger" }
+      - { path: /relationships, contains: "adr:0021 applies_to → service:ledger" }
+      - { path: /relationships, contains: "adr:0015 applies_to → service:ledger" }
+      - { path: /known_issues, contains: "risk:month-end-backlog" }

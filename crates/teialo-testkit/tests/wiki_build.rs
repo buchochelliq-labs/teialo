@@ -1,5 +1,7 @@
 //! `teialo wiki build` (#49): the ontology as a browsable wiki.
 
+#![cfg(feature = "sessions")]
+
 use teialo_testkit::Fixture;
 use teialo_testkit::fixture::ods_available;
 use teialo_workspace::wikibuild::{build, write};

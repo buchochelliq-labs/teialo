@@ -1,6 +1,8 @@
 //! Wiki sources (#49): articles are background about the team's entities,
 //! never the team's agreed facts.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::json;
 use teialo_testkit::{Fixture, Session};
 use teialo_workspace::digest::{DigestOptions, render};
