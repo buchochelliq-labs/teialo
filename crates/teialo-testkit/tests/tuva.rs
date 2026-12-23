@@ -2,6 +2,8 @@
 //! team layer. Its manifest is built by `fixtures/tuva/build.sh` (in CI);
 //! without it these tests skip.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::{Value, json};
 use teialo_testkit::fixture::{fixture_not_built, ods_available, repo_root};
 use teialo_testkit::{Fixture, Session};

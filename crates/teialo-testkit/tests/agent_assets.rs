@@ -1,5 +1,7 @@
 //! Skills and agent files must describe the tools the server actually exposes.
 
+#![cfg(feature = "sessions")]
+
 use std::collections::BTreeSet;
 
 use teialo_testkit::fixture::repo_root;

@@ -193,7 +193,7 @@ impl Behaviours {
         types.sort();
         types.dedup();
         let schema = workspace.schema(store)?;
-        let resolver = workspace.resolver(Some(crate::now_rfc3339()));
+        let resolver = workspace.resolver(Some(workspace.now()));
         let mut sections: Vec<Section> = Vec::new();
         for id in types {
             let view = resolver.resolve_entity(&id, &store.records_about(&id)?, &schema);

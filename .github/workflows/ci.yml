@@ -69,5 +69,12 @@ jobs:
       - run: cargo clippy -p teialo --no-default-features --all-targets
       - run: "! cargo tree -p teialo --no-default-features -e normal | grep -E 'sqlite|rmcp|tokio|clap|rs-rich'"
       - run: cargo run -p teialo --no-default-features --example host
+      # The fixture API (#8) is the test kit without features: no SQLite, MCP
+      # or async runtime. Another project's tests use it as their only
+      # dependency: examples/fixture-api is such a project, outside the workspace.
+      - run: cargo test -p teialo-testkit
+      - run: "! cargo tree -p teialo-testkit -e normal | grep -E 'sqlite|rmcp|tokio|reqwest|clap|jsonschema|tempfile'"
+      - run: cargo clippy --manifest-path examples/fixture-api/Cargo.toml --all-targets --locked
+      - run: cargo test --manifest-path examples/fixture-api/Cargo.toml --locked
       # OpenDataSuite stays outside the core (#6).
       - run: "! cargo tree --workspace -e normal | grep -i ods-"

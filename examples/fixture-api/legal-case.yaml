@@ -1,0 +1,55 @@
+# A pack for legal cases: what this project's graph holds, and what its types
+# are for. A project would keep it with its other packs.
+types:
+  - id: Matter
+    label: Matter
+    definition: A case or other piece of work for a client.
+  - id: Party
+    label: Party
+    definition: A person or organisation with a part in a matter.
+  - id: Document
+    label: Document
+    definition: A document in a matter's bundle.
+  - id: PracticeDirection
+    label: Practice direction
+    definition: A rule of the firm or the court on how work is done.
+  - id: Deadline
+    label: Deadline
+    definition: Something a matter must do by a date.
+
+predicates:
+  - { id: court, label: court, cardinality: one, summary: true }
+  - { id: client, label: client, range: Party }
+  - { id: opponent, label: opponent, range: Party }
+  - { id: in_bundle_of, label: in bundle of, range: Matter }
+  - { id: falls_on, label: falls on, cardinality: one }
+  - { id: binds, label: binds, range: Matter }
+  - { id: applies_to, label: applies to }
+  - { id: status, label: status, cardinality: one }
+
+behaviours:
+  - section: Matters
+    types: [Matter]
+    ids: ["matter:"]
+    order: 10
+  - section: Parties
+    types: [Party]
+    order: 20
+    glossary: {}
+  - section: Bundle
+    types: [Document]
+    order: 30
+  # A direction comes with every answer, unless it applies to particular matters.
+  - section: Practice directions
+    dir: directions
+    types: [PracticeDirection]
+    order: 40
+    always_on: { unless: applies_to }
+  # A deadline is open until it is met or vacated, and is listed with its matter.
+  - section: Deadlines
+    types: [Deadline]
+    order: 50
+    lifecycle:
+      targets: binds
+      closed: [met, vacated]
+      details: [falls_on]

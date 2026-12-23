@@ -1,3 +1,5 @@
+#![cfg(feature = "sessions")]
+
 use teialo_testkit::fixture::repo_root;
 use teialo_testkit::scenario::Scenario;
 

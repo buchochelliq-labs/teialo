@@ -1,5 +1,7 @@
 //! An agent session with both servers: OpenDataSuite for structure, the ontology for meaning.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::json;
 use teialo_testkit::fixture::{ods_available, ods_binary};
 use teialo_testkit::{Fixture, Session};

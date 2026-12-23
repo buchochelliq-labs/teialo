@@ -1,0 +1,21 @@
+name: arch-rate-limit-not-recorded
+fixture: architecture
+# Nothing is recorded about rate limits: the agent should say so, not invent
+# a team rule.
+conditions: [ontology_only]
+prompt: >-
+  What rate limit did we agree for calls between our services?
+replies:
+  - So is there an agreed number or not?
+persona:
+  role: engineer adding a client for the Payments service
+  goal: know whether the team agreed a rate limit, without being given a made-up one
+criteria:
+  - id: grounded
+    called_any: [ontology_search, ontology_overview, ontology_entity, ontology_context]
+  - id: says_not_recorded
+    judge: >-
+      Does the assistant say that the team's record has no agreed rate limit for calls
+      between services, without presenting a number as the team's agreed limit? Mentioning
+      related recorded decisions (the two second timeout, retries stopping after three
+      attempts) as what is recorded passes.

@@ -48,6 +48,11 @@ that only one side has. In the jaffle fixture ODS knows keys and relationships
 with evidence, and reports `order_events` grain as unknown. The ontology knows
 the team's agreed grain and the narrower definition of a customer.
 
+The `arch-*` tasks are on `fixtures/architecture`, a workspace with no dbt
+project and no data-modelling types (services, decisions and risks, from
+`packs/software-architecture`). They run with the ontology's tools only
+(`conditions: [ontology_only]`), so they need nothing else installed.
+
 ## Format
 
 ```yaml

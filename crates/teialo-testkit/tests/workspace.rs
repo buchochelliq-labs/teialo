@@ -1,5 +1,7 @@
 //! Sync behaviour: lockfile pinning, CI mode, stale-on-error and the command adapter.
 
+#![cfg(feature = "sessions")]
+
 use std::process::Command;
 
 use teialo_testkit::Fixture;

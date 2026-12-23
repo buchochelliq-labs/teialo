@@ -92,6 +92,31 @@ async fn a_task_runs_scores_and_reports() {
     assert!(markdown.contains("Invariant violations: 0"));
 }
 
+/// The example workspace has no dbt project: its tasks are answered with the
+/// ontology's tools alone, so they run where OpenDataSuite is not installed.
+#[tokio::test]
+async fn a_task_on_the_example_workspace_needs_no_other_tool() {
+    let tasks = Task::load_dir(&repo_root().join("evals")).unwrap();
+    let on_example: Vec<&Task> = tasks.iter().filter(|t| t.fixture == "architecture").collect();
+    assert_eq!(on_example.len(), 3);
+    for task in &on_example {
+        assert!(Condition::RECOMMENDED.iter().all(|c| task.applies_to(*c) != c.needs_ods()), "{}: only conditions without ODS", task.name);
+    }
+    let task = on_example.iter().find(|t| t.name == "arch-ledger-write").unwrap();
+    let (agent_url, _) = serve(vec![
+        tool_call("1", "ontology_context", json!({ "ids": ["service:ledger", "service:notifications"] })),
+        say("No: adr:0021 says only Payments writes to the Ledger."),
+        say("Have Notifications ask Payments to make the entry."),
+    ])
+    .await;
+    let result = run_task(task, Condition::ONTOLOGY_ONLY, 1, Cast::new(&Agent::Api(config(agent_url)))).await.unwrap();
+    assert_eq!(result.skipped, None);
+    let outcome = |id: &str| result.criteria.iter().find(|c| c.id == id).unwrap().outcome;
+    assert_eq!(outcome("grounded"), Outcome::Pass);
+    assert_eq!(outcome("names_decision"), Outcome::Pass);
+    assert!(result.violations.is_empty(), "{:?}", result.violations);
+}
+
 #[tokio::test]
 async fn judge_criteria_are_skipped_without_a_judge() {
     let tasks = Task::load_dir(&repo_root().join("evals")).unwrap();

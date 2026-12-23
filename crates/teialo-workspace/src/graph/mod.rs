@@ -65,7 +65,7 @@ use crate::digest::DigestOptions;
 use crate::issues::{self, Scope};
 pub use crate::proposals::{Proposal, ProposalRequest};
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
-use crate::{SourceRole, compact, now_rfc3339, proposals, wiki};
+use crate::{SourceRole, compact, proposals, wiki};
 
 mod overview;
 mod path;
@@ -186,6 +186,7 @@ pub struct GraphBuilder {
     sources: Vec<HostSource>,
     resolution: ResolutionConfig,
     store: Box<dyn Store>,
+    clock: Option<String>,
 }
 
 impl GraphBuilder {
@@ -206,6 +207,12 @@ impl GraphBuilder {
     /// that change, implement [`Source`] and sync again.
     pub fn claims(self, id: &str, layer: Layer, authority: Authority, claims: impl IntoIterator<Item = Claim>) -> Self {
         self.source(FixedSource::new(id, layer, authority, claims))
+    }
+
+    /// Answer and sync as if it were `time` (RFC 3339): see [`Workspace::at`].
+    pub fn at(mut self, time: impl Into<String>) -> Self {
+        self.clock = Some(time.into());
+        self
     }
 
     /// How sources that disagree are treated: by default the first source in
@@ -229,7 +236,12 @@ impl GraphBuilder {
 
     /// The graph, still empty: [`Graph::sync`] fetches the sources.
     pub fn build(self) -> Result<Graph> {
-        Ok(Graph::shared(Workspace::hosted(self.resolution, self.sources)?, self.store))
+        let workspace = Workspace::hosted(self.resolution, self.sources)?;
+        let workspace = match self.clock {
+            Some(time) => workspace.at(time),
+            None => workspace,
+        };
+        Ok(Graph::shared(workspace, self.store))
     }
 }
 
@@ -518,7 +530,7 @@ impl Graph {
     /// A graph over a host's own sources, kept in memory unless
     /// [`GraphBuilder::store`] says otherwise. It touches no file.
     pub fn builder() -> GraphBuilder {
-        GraphBuilder { sources: Vec::new(), resolution: ResolutionConfig::default(), store: Box::new(MemoryStore::new()) }
+        GraphBuilder { sources: Vec::new(), resolution: ResolutionConfig::default(), store: Box::new(MemoryStore::new()), clock: None }
     }
 
     /// The graph of a workspace directory, with the workspace's own store.
@@ -697,7 +709,7 @@ impl Graph {
         let mut records = store.records_about(id)?;
         records.extend(proposals::pending_records(store, id)?);
         let schema = workspace.schema(store)?;
-        Ok(workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339))).resolve_entity(id, &records, &schema))
+        Ok(workspace.resolver(Some(as_of.unwrap_or_else(|| workspace.now()))).resolve_entity(id, &records, &schema))
     }
 
     /// Loaded sources, versions shortened to 12 characters.
@@ -813,7 +825,7 @@ impl Graph {
             let found = store.entity_exists(&req.id)?;
             let scope = match &req.as_of {
                 Some(instant) => Scope::At(instant.clone()),
-                None => Scope::Current(now_rfc3339()),
+                None => Scope::Current(ws.now()),
             };
             let known_issues = issues::known_issues(ws, store, Some(std::slice::from_ref(&req.id)), &scope)?.into_iter().map(|i| i.line).collect();
             let view = Self::resolve(ws, store, &req.id, req.as_of.clone())?;
@@ -868,7 +880,7 @@ impl Graph {
             let team = compact::shown_sources(ws, store)?;
             let behaviours = Behaviours::load(ws, store)?;
             let issue_scope = match req.known_issues.unwrap_or_default() {
-                IssueScope::Open => Scope::Current(now_rfc3339()),
+                IssueScope::Open => Scope::Current(ws.now()),
                 IssueScope::All => Scope::All,
             };
             // Words can match a fixed issue's text; it is not a current fact, so it
@@ -922,7 +934,7 @@ impl Graph {
             // two keys to the same table on different columns are two edges.
             // Only what holds now: one that has ended or not begun is neither
             // listed nor followed (#29).
-            let now = now_rfc3339();
+            let now = ws.now();
             let seeds = order.len();
             let mut found_relationships = Vec::new();
             let mut seen = BTreeSet::new();
@@ -1099,6 +1111,6 @@ impl Graph {
     pub fn propose(&self, req: ProposalRequest) -> Result<Proposal> {
         proposals::validate(&req).map_err(invalid_request)?;
         let store = self.change()?;
-        Ok(proposals::prepare(&self.shared.workspace, &**store, req, Some(now_rfc3339()))?)
+        Ok(proposals::prepare(&self.shared.workspace, &**store, req, Some(self.shared.workspace.now()))?)
     }
 }

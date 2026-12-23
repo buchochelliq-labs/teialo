@@ -1,6 +1,8 @@
 //! The judge against the hand-labelled calibration set (#57), from its
 //! recorded verdicts: no model is called.
 
+#![cfg(feature = "sessions")]
+
 use teialo_testkit::calibration::{MIN_COMPARED, MIN_KAPPA, Set, agreement};
 use teialo_testkit::fixture::repo_root;
 

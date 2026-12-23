@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::Result;
 use crate::behaviours::Behaviours;
-use crate::{Workspace, compact, now_rfc3339};
+use crate::{Workspace, compact};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use teialo_core::{ConflictStatus, EntityView, Object, vocab};
@@ -127,7 +127,7 @@ struct Standard {
 pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: OverviewRequest) -> Result<OverviewResponse> {
     let budget = req.max_chars.unwrap_or(OVERVIEW_CHARS).clamp(1_000, MAX_OVERVIEW_CHARS) as usize;
     let schema = workspace.schema(store)?;
-    let resolver = workspace.resolver(Some(now_rfc3339()));
+    let resolver = workspace.resolver(Some(workspace.now()));
     let behaviours = Behaviours::load(workspace, store)?;
     // Relationships from what stands for a glossary's term to the term.
     let represents: BTreeSet<&str> = behaviours.sections().iter().filter_map(|s| s.glossary.as_ref()?.represented_by.as_deref()).collect();
@@ -357,7 +357,7 @@ pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Opti
         return Ok(Vec::new());
     }
     let schema = workspace.schema(store)?;
-    let resolver = workspace.resolver(Some(as_of.unwrap_or_else(now_rfc3339)));
+    let resolver = workspace.resolver(Some(as_of.unwrap_or_else(|| workspace.now())));
     let is_always_on = |t: &str| behaviours.always_on().any(|(section, _)| section.types.contains(t));
     let mut ids: Vec<String> =
         store.records_with_predicate(vocab::TYPE)?.into_iter().filter(|r| r.claim.object.entity().is_some_and(is_always_on)).map(|r| r.claim.subject).collect();

@@ -1,0 +1,30 @@
+# Team context
+
+The team's agreed facts from the ontology, each with its source and authority (reviewed and declared are agreed; observed is read from an artifact; inferred is a guess). Structure that another tool serves is not repeated here: ask that tool. For anything missing, use the ontology tools.
+
+Sources: legal-case (central, sha256:57e17b442ced6946bfd4a5f6c9e2f656cf769e2fff69124cf0ba455afeb7965d); team (repository, sha256:978a4de605d5f3785aed9ce8f960dfd9be447feb5619aca9bacb911ae9474764)
+
+## Deadlines
+
+- deadline:disclosure Standard disclosure (open, falls on 2025-02-14) binds matter:acme-v-globex [team reviewed]
+
+## Practice directions
+
+- `direction:pagination`: A bundle is paginated continuously, front to back. _(team, reviewed)_
+
+## Matters
+
+- **Acme v. Globex** `matter:acme-v-globex`
+  - client → `party:acme` _(team, reviewed)_
+  - court: Chancery Division _(team, reviewed)_
+  - opponent → `party:globex` _(team, reviewed)_
+
+## Parties
+
+- **Acme Ltd** `party:acme`
+- **Globex plc** `party:globex`
+
+## Bundle
+
+- **Particulars of claim** `doc:particulars`
+  - in_bundle_of → `matter:acme-v-globex` _(team, reviewed)_

@@ -1,6 +1,8 @@
 //! The pilot fixture: a made-up B2B SaaS dbt project (billing, product usage,
 //! CRM) whose team facts span finance, product and sales.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::json;
 use teialo_core::Object;
 use teialo_testkit::fixture::{ods_available, repo_root};

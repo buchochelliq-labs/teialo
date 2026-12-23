@@ -28,6 +28,11 @@ packages:
     registry: crates.io
     manifest: crates/teialo-mcp/Cargo.toml
     version: "0.1.0"
+  # The test kit, for other projects' tests.
+  - name: teialo-testkit
+    registry: crates.io
+    manifest: crates/teialo-testkit/Cargo.toml
+    version: "0.1.0"
   - name: teialo
     registry: crates.io
     manifest: crates/teialo-cli/Cargo.toml

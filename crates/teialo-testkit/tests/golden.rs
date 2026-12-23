@@ -6,7 +6,9 @@
 //! the move, as they named dbt, columns or grain: the digest's and the
 //! index's introductions, and the wiki's note on observed facts.
 //!
-//! To write the files again: TEIALO_GOLDEN_WRITE=1 cargo test -p teialo-testkit --test golden
+//! To write the files again: TEIALO_SNAPSHOT=write cargo test -p teialo-testkit --all-features --test golden
+
+#![cfg(feature = "sessions")]
 
 use std::path::PathBuf;
 
@@ -103,17 +105,7 @@ fn golden(name: &str) {
         return;
     }
     let path: PathBuf = repo_root().join("crates/teialo-testkit/tests/golden").join(format!("{name}.txt"));
-    let now = answers(name);
-    if std::env::var_os("TEIALO_GOLDEN_WRITE").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, &now).unwrap();
-        return;
-    }
-    let then = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    for (line, (now, then)) in now.lines().zip(then.lines()).enumerate() {
-        assert_eq!(now, then, "{name}: line {} differs from {}", line + 1, path.display());
-    }
-    assert_eq!(now.lines().count(), then.lines().count(), "{name}: more or fewer lines than {}", path.display());
+    teialo_testkit::snapshot::assert_matches(&path, &answers(name));
 }
 
 #[test]

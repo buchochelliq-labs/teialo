@@ -187,7 +187,7 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     let sources = store.sources()?;
     let team = crate::compact::team_sources(workspace, store)?;
     let schema = workspace.schema(store)?;
-    let now = crate::now_rfc3339();
+    let now = workspace.now();
     let resolver = workspace.resolver(Some(now.clone()));
     let renderer = Renderer { team: &team };
     let behaviours = Behaviours::load(workspace, store)?;
@@ -413,7 +413,7 @@ fn index_text(
 fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOptions) -> Result<String> {
     let team = crate::compact::team_sources(workspace, store)?;
     let schema = workspace.schema(store)?;
-    let now = crate::now_rfc3339();
+    let now = workspace.now();
     let resolver = workspace.resolver(Some(now.clone()));
     let renderer = Renderer { team: &team };
     let behaviours = Behaviours::load(workspace, store)?;

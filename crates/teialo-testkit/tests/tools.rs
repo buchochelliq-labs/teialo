@@ -2,6 +2,8 @@
 //! tools. Size counts what a model is sent: names, descriptions, input
 //! schemas and the server instructions.
 
+#![cfg(feature = "sessions")]
+
 use serde_json::json;
 use teialo_testkit::fixture::ods_available;
 use teialo_testkit::{Fixture, Session};

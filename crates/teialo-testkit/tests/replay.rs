@@ -1,5 +1,7 @@
 //! Tier 3 feeds tier 1: a recorded transcript replays deterministically.
 
+#![cfg(feature = "sessions")]
+
 use teialo_testkit::fixture::repo_root;
 use teialo_testkit::scenario::Scenario;
 use teialo_testkit::{Fixture, Session, Transcript, replay};

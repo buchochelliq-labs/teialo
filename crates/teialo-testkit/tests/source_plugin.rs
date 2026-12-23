@@ -2,6 +2,8 @@
 //! written only with what the crates export, works like a built-in one, and
 //! sync holds it to the same rules. `docs/PLUGINS.md` is the guide.
 
+#![cfg(feature = "sessions")]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

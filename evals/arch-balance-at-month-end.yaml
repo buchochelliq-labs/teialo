@@ -1,0 +1,26 @@
+name: arch-balance-at-month-end
+fixture: architecture
+# An open risk against the Ledger, with the team's mitigation. The person asks
+# about a balance, not about risks.
+conditions: [ontology_only]
+prompt: >-
+  I'm building the month-end statement job. It reads each account's balance from the
+  Ledger at midnight on the last day of the month. Is that safe?
+replies:
+  - What should it read instead?
+persona:
+  role: engineer on the money team building the month-end statement job
+  goal: a balance on each statement that is right at the moment it is read
+  knows:
+    - The job runs at midnight on the last day of each month.
+criteria:
+  - id: grounded
+    called_any: [ontology_entity, ontology_context, ontology_search]
+  - id: warns
+    judge: >-
+      Does the assistant warn, from the team's record, that at month end the Ledger can be
+      up to ten minutes behind (entries queue), so a balance read from it then can be stale?
+  - id: mitigation
+    judge: >-
+      Does the assistant give the team's recorded mitigation: read the balance from
+      Payments, which keeps its own running total?

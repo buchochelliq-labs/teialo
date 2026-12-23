@@ -1,0 +1,14 @@
+# Another project's tests, with the test kit as its only dependency: a project
+# that keeps legal cases in a Teialo graph. It is not part of the workspace.
+# From the repository root: cargo test --manifest-path examples/fixture-api/Cargo.toml
+[package]
+name = "fixture-api-example"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+# Outside this repository: teialo-testkit = "0.1"
+teialo-testkit = { path = "../../crates/teialo-testkit" }
+
+[workspace]
