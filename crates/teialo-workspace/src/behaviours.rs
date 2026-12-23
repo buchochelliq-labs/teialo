@@ -25,7 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use teialo_core::{Authority, vocab};
+use teialo_core::vocab;
 use teialo_store::Store;
 
 use crate::workspace::{Result, Workspace};
@@ -211,7 +211,9 @@ impl Behaviours {
                     section.lifecycle = section.lifecycle.take().or(behaviour.lifecycle);
                 }
                 None => sections.push(Section {
-                    dir: behaviour.dir.unwrap_or_else(|| slug(&behaviour.section)),
+                    // One folder inside the wiki, whatever the claim says: a
+                    // name is made from it as from a title.
+                    dir: slug(behaviour.dir.as_deref().unwrap_or(&behaviour.section)),
                     title: behaviour.section,
                     order: behaviour.order,
                     types: BTreeSet::from([id]),
@@ -224,14 +226,19 @@ impl Behaviours {
             }
         }
         sections.sort_by(|a, b| (a.order, &a.title).cmp(&(b.order, &b.title)));
-        let mut summary: Vec<String> = store
-            .records_with_predicate(vocab::SUMMARY)?
-            .into_iter()
-            .filter(|r| r.provenance.authority != Authority::Proposed && r.claim.object == teialo_core::Object::Literal(true.into()))
-            .map(|r| r.claim.subject)
-            .collect();
+        // Resolved like any value: the source priority settles a disagreement,
+        // and one that has ended or is only proposed does not count.
+        let mut summary: Vec<String> = store.records_with_predicate(vocab::SUMMARY)?.into_iter().map(|r| r.claim.subject).collect();
         summary.sort();
         summary.dedup();
+        let mut marked = Vec::new();
+        for id in summary {
+            let view = resolver.resolve_entity(&id, &store.records_about(&id)?, &schema);
+            if view.property(vocab::SUMMARY).and_then(|p| p.values.first()).is_some_and(|v| v.object == teialo_core::Object::Literal(true.into())) {
+                marked.push(id);
+            }
+        }
+        let summary = marked;
         Ok(Self { sections, summary })
     }
 
@@ -302,6 +309,13 @@ impl Behaviours {
         self.lifecycles().any(|(_, l)| l.targets == predicate)
     }
 
+    /// Whether an entity of these types has the lifecycle of the section at
+    /// `at`: it is of one of the section's types, or of no type that has
+    /// another lifecycle (so one that only has the relationship counts).
+    pub fn lifecycle_is(&self, at: usize, types: &[&str]) -> bool {
+        self.sections[at].has(types) || !self.sections.iter().enumerate().any(|(other, s)| other != at && s.lifecycle.is_some() && s.has(types))
+    }
+
     /// Whether an entity of these types has a lifecycle.
     pub fn has_lifecycle(&self, types: &[&str]) -> bool {
         self.lifecycles().any(|(s, _)| s.has(types))
@@ -337,6 +351,9 @@ mod tests {
         assert_eq!(slug("Known issues"), "known-issues");
         assert_eq!(slug("Risks & incidents"), "risks-incidents");
         assert_eq!(slug("…"), "section");
+        // A folder a pack names is one name inside the wiki, never a path out of it.
+        assert_eq!(slug("../../etc"), "etc");
+        assert_eq!(slug("/tmp/known-issues"), "tmp-known-issues");
     }
 
     #[test]

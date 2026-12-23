@@ -193,3 +193,46 @@ fn the_data_modelling_pack_states_every_behaviour_the_code_once_had() {
     let pages = graph.wiki_pages().unwrap();
     assert!(pages.contains_key("concepts/concept-order.md") && pages.contains_key("standards/standard-model-naming.md"), "{:?}", pages.keys());
 }
+
+#[test]
+fn what_a_source_states_about_behaviours_is_resolved_and_kept_inside_the_wiki() {
+    let behaviour = |t: &str, value: serde_json::Value| Claim::literal(t, vocab::BEHAVIOUR, value);
+    let central = vec![
+        // Two lifecycles on one relationship, each with its own closed states.
+        behaviour("Risk", serde_json::json!({"section": "Risks", "order": 1, "lifecycle": {"targets": "affects", "closed": ["mitigated"]}})),
+        behaviour(
+            "Incident",
+            serde_json::json!({"section": "Incidents", "order": 2, "dir": "../../outside", "lifecycle": {"targets": "affects", "closed": ["resolved"]}}),
+        ),
+        Claim::literal("tier", vocab::SUMMARY, true),
+        Claim::literal("owner", vocab::SUMMARY, true),
+        Claim::relation("incident:outage", vocab::TYPE, "Incident"),
+        Claim::literal("incident:outage", "status", "resolved"),
+        Claim::relation("incident:outage", "affects", "service:shop"),
+        Claim::relation("incident:slow", vocab::TYPE, "Incident"),
+        Claim::relation("incident:slow", "affects", "service:shop"),
+        Claim::relation("risk:one-region", vocab::TYPE, "Risk"),
+        Claim::relation("risk:one-region", "affects", "service:shop"),
+        Claim::literal("service:shop", vocab::DEFINITION, "Sells things."),
+        Claim::literal("service:shop", "tier", "1"),
+        Claim::literal("service:shop", "owner", "storefront"),
+    ];
+    // The team's own source says `owner` is not for summaries, and it wins.
+    let repo = vec![Claim::literal("owner", vocab::SUMMARY, false)];
+    let graph = Graph::builder()
+        .claims("repo", Layer::Repository, Authority::Reviewed, repo)
+        .claims("central", Layer::Central, Authority::Declared, central)
+        .priority(["repo", "central"])
+        .build()
+        .unwrap();
+    graph.sync(&Default::default()).unwrap();
+
+    // A resolved incident is closed by its own lifecycle, not open by the risks'.
+    assert_eq!(entity(&graph, "service:shop").known_issues, ["risk:one-region (open) affects service:shop", "incident:slow (open) affects service:shop"]);
+    let hits = graph.search(SearchRequest { query: "sells".into(), ..Default::default() }).unwrap().hits;
+    assert_eq!(hits[0].summary.as_deref(), Some("Sells things.; tier: 1"));
+    // The folder a claim names is a name inside the wiki.
+    let pages = graph.wiki_pages().unwrap();
+    assert!(pages.contains_key("outside/incident-slow.md"), "{:?}", pages.keys());
+    assert!(pages.keys().all(|path| !path.contains("..") && !path.starts_with('/')), "{:?}", pages.keys());
+}

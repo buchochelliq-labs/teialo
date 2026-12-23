@@ -76,10 +76,14 @@ pub fn known_issues(workspace: &Workspace, store: &dyn Store, ids: Option<&[Stri
         let resolver = workspace.resolver(instant.map(str::to_string));
         for (id, affects) in affected {
             let view = resolver.resolve_entity(&id, &store.records_about(&id)?, &schema);
+            // Two lifecycles can share a relationship: each takes its own types.
+            if !behaviours.lifecycle_is(at, &view.entities(vocab::TYPE)) {
+                continue;
+            }
             if matches!(scope, Scope::Current(_)) && view.text(&lifecycle.status).is_some_and(|status| lifecycle.closed.iter().any(|c| c == status)) {
                 continue;
             }
-            // Two lifecycles can share a relationship: an issue is listed once.
+            // One of no lifecycle's type is listed once, by the first.
             if !seen.insert(id.clone()) {
                 continue;
             }
