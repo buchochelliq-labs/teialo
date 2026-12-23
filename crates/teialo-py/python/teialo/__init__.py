@@ -101,12 +101,16 @@ class Claims:
 class Pack:
     """A pack as a source: its types, predicates and what the types are for,
     and any entities it states. Give the pack's YAML as `yaml`, or the
-    directory it is in as `path`.
+    directory it is in as `path`. `authority` is what the pack's YAML states
+    is worth where a claim does not say; a directory says it in its
+    `pack.toml`, so `authority` is not given with `path`.
     """
 
     def __init__(self, id: str, *, layer: str = "central", yaml: Optional[str] = None, path: "Optional[str | PathLike[str]]" = None, authority: Optional[str] = None):
         if (yaml is None) == (path is None):
             raise TypeError("a pack is given as `yaml` or as `path`")
+        if path is not None and authority is not None:
+            raise TypeError("a pack directory gives its authority in its `pack.toml`, not as `authority`")
         self.id = id
         self.layer = layer
         self.authority = authority

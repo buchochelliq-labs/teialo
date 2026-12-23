@@ -89,6 +89,26 @@ def test_a_pack_can_be_a_directory(tmp_path):
         teialo.Pack("legal-case")
 
 
+ENTITY = "\nentities:\n  - id: matter:acme-v-globex\n    type: Matter\n    properties: { court: Chancery Division }\n"
+
+
+def test_a_packs_authority_is_never_dropped_without_a_word(tmp_path):
+    stated = teialo.Graph([teialo.Pack("legal-case", layer="repository", authority="observed", yaml=PACK + ENTITY)])
+    assert "court: Chancery Division [legal-case observed]" in stated.entity(MATTER)["facts"]
+
+    # A directory says it in its pack.toml; `authority=` with `path=` is refused.
+    (tmp_path / "schema.yaml").write_text(PACK + ENTITY)
+    (tmp_path / "pack.toml").write_text('name = "legal-case"\nauthority = "observed"\n')
+    directory = teialo.Graph([teialo.Pack("legal-case", layer="repository", path=tmp_path)])
+    assert "court: Chancery Division [legal-case observed]" in directory.entity(MATTER)["facts"]
+    with pytest.raises(TypeError, match="pack.toml"):
+        teialo.Pack("legal-case", path=tmp_path, authority="observed")
+    # An object that only looks like a Pack is refused the same way.
+    lookalike = type("P", (), {"id": "p", "layer": "central", "authority": "observed", "_pack_yaml": None, "_pack_path": str(tmp_path)})()
+    with pytest.raises(TypeError, match="pack.toml"):
+        teialo.Graph([lookalike])
+
+
 class Docket:
     """A source of the program's own: asked again at every sync."""
 

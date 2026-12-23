@@ -201,6 +201,9 @@ fn source(given: &Bound<'_, PyAny>) -> PyResult<Box<dyn Source>> {
         }));
     }
     if let Some(path) = text("_pack_path")? {
+        if authority.is_some() {
+            return Err(PyTypeError::new_err(format!("pack `{id}` is a directory: its `pack.toml` gives its authority, not `authority=`")));
+        }
         return Ok(Box::new(PackSource::new(&id, layer, path)));
     }
     if !given.hasattr("fetch")? {

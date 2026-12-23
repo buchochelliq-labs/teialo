@@ -41,7 +41,7 @@ print(cases.digest())                             # Markdown for an agent's prom
 | | |
 |---|---|
 | `Claims(id, layer=, authority=, claims=)` | Claims your program already holds |
-| `Pack(id, yaml=)` or `Pack(id, path=)` | A pack's YAML, or the directory it is in |
+| `Pack(id, yaml=)` or `Pack(id, path=)` | A pack's YAML, or the directory it is in. `authority=` goes with `yaml=`; a directory gives it in its `pack.toml` |
 | your own object | Anything with `id`, `layer` and a `fetch()` that gives claims. It is asked again at every `graph.sync()` |
 
 A claim is a dict: `subject`, `predicate`, and `value` (text, a number, true
