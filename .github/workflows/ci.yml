@@ -33,8 +33,13 @@ jobs:
         with:
           name: tuva-manifest
           path: fixtures/tuva/target
-      - uses: dtolnay/rust-toolchain@stable
+      # A fixed version, so a new Rust release, with new lints, cannot fail a
+      # pull request that has nothing to do with it. Raise it in a pull request
+      # of its own. Only here: a rust-toolchain.toml would also change the
+      # release builds, which install targets for stable.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
+          toolchain: "1.101.0"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
