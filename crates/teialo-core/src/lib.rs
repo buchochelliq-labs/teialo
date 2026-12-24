@@ -6,12 +6,14 @@
 //! make the same or competing claims; the [`resolve`] module merges them without
 //! hiding disagreement.
 
+pub mod canonical;
 pub mod digest;
 pub mod model;
 pub mod resolve;
 pub mod source;
 pub mod vocab;
 
+pub use canonical::Instant;
 pub use model::{Authority, Claim, ClaimId, Layer, Object, Provenance, Record, Validity};
 pub use resolve::{Cardinality, Conflict, ConflictStatus, EntityView, Property, ResolutionMode, Resolver, Schema, Value};
 pub use source::{Page, Source, SourceError, SourceInfo};

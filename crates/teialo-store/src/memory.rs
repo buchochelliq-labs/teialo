@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use teialo_core::Record;
 
 use crate::text::TextIndex;
-use crate::{ProposalStatus, Result, SearchHit, SourceState, Store, StoreError, StoredProposal, check_attribution};
+use crate::{ProposalStatus, Result, SearchHit, SourceState, Store, StoreError, StoredProposal, check_records};
 
 /// Records held in memory. Clones share the same records, as two connections
 /// to one database file do; they are gone when the last clone is dropped.
@@ -79,7 +79,7 @@ impl MemoryStore {
 
 impl Store for MemoryStore {
     fn replace_source(&mut self, state: &SourceState, records: &[Record]) -> Result<()> {
-        check_attribution(state, records)?;
+        check_records(state, records)?;
         let mut seen = std::collections::HashSet::new();
         let records: Vec<Arc<Record>> = records.iter().filter(|r| seen.insert(r.claim.id())).cloned().map(Arc::new).collect();
         let mut inner = self.write()?;

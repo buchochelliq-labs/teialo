@@ -3,9 +3,10 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::digest::canonical_digest;
+use crate::canonical::{self, Instant};
 
-/// Content-derived claim identifier (hex SHA-256 of the canonical claim).
+/// Content-derived claim identifier: the version of the canonical form, then the
+/// hex SHA-256 of the claim in that form (`v1:…`). See [`crate::canonical`].
 pub type ClaimId = String;
 
 /// The object of a claim: a literal value or a reference to another entity.
@@ -91,9 +92,28 @@ impl Validity {
         self.from.is_none() && self.until.is_none()
     }
 
-    /// Lexicographic comparison; callers must use one ISO-8601 format consistently.
+    /// Whether the claim holds at `instant`, an ISO 8601 date (see [`Instant`]).
+    /// With a bound, or an instant, that cannot be read, it is not said to hold;
+    /// [`Validity::check`] finds such a bound first.
     pub fn holds_at(&self, instant: &str) -> bool {
-        self.from.as_deref().is_none_or(|from| from <= instant) && self.until.as_deref().is_none_or(|until| instant < until)
+        if self.is_open() {
+            return true;
+        }
+        let Some(instant) = Instant::parse(instant) else { return false };
+        let bound = |text: &Option<String>, holds: fn(Instant, Instant) -> bool| {
+            text.as_deref().is_none_or(|text| Instant::parse(text).is_some_and(|bound| holds(bound, instant)))
+        };
+        bound(&self.from, |from, instant| from <= instant) && bound(&self.until, |until, instant| instant < until)
+    }
+
+    /// The first bound that is not a date, as a message for whoever wrote it.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, bound) in [("from", &self.from), ("until", &self.until)] {
+            if let Some(text) = bound.as_deref().filter(|text| Instant::parse(text).is_none()) {
+                return Err(format!("`valid.{name}` is `{text}`, which is not an ISO 8601 date such as `2026-01-31` or `2026-01-31T09:00:00Z`"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -123,10 +143,10 @@ impl Claim {
         Self::new(subject, predicate, Object::Entity(target.into()))
     }
 
-    /// Identical statements from different sources share an id, which is how
-    /// agreement between sources is detected.
+    /// The same statement from different sources has the same id, however each
+    /// writes it, which is how agreement between sources is detected.
     pub fn id(&self) -> ClaimId {
-        canonical_digest(self)
+        canonical::claim_id(self)
     }
 }
 
@@ -241,5 +261,24 @@ mod tests {
         assert!(v.holds_at("2024-06-01"));
         assert!(!v.holds_at("2025-01-01"));
         assert!(!v.holds_at("2023-12-31"));
+    }
+
+    #[test]
+    fn validity_is_compared_as_moments_not_as_text() {
+        let v = Validity { from: Some("2026-01-01T00:00:00+02:00".into()), until: Some("2026-06-30".into()) };
+        assert!(v.holds_at("2025-12-31T23:00:00Z"), "it began at 22:00 UTC");
+        assert!(!v.holds_at("2025-12-31T21:59:59Z"));
+        assert!(!v.holds_at("2026-06-30T00:00:00Z"));
+        assert!(v.holds_at("2026-06-30T01:00:00+02:00"), "still 29 June in UTC");
+    }
+
+    #[test]
+    fn an_unreadable_bound_is_named_and_never_holds() {
+        let v = Validity { from: Some("2026-01-01".into()), until: Some("next year".into()) };
+        let message = v.check().unwrap_err();
+        assert!(message.contains("valid.until") && message.contains("next year"), "{message}");
+        assert!(!v.holds_at("2026-02-01"));
+        assert!(!Validity { from: Some("2026".into()), until: None }.holds_at("someday"));
+        assert!(Validity::default().holds_at("someday") && Validity::default().check().is_ok());
     }
 }

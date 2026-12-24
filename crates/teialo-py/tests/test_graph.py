@@ -277,3 +277,12 @@ def test_a_graph_is_shared_between_threads():
     for thread in threads:
         thread.join(timeout=60)
     assert not errors and len(seen) == 160 and all(seen)
+
+
+def test_one_fact_written_two_ways_is_agreement():
+    def source(name, seats, since):
+        return teialo.Claims(name, claims=[{**teialo.fact(MATTER, "seats", seats), "valid_from": since}])
+
+    cases = teialo.Graph([source("a", 5, "2020-01-01"), source("b", 5.0, "2020-01-01T00:00:00Z")], now=NOW)
+    (seats,) = [p for p in cases.view(MATTER)["properties"] if p["predicate"] == "seats"]
+    assert "conflict" not in seats and [s["source_id"] for s in seats["values"][0]["sources"]] == ["a", "b"]

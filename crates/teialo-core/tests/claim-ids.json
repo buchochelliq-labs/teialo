@@ -1,0 +1,178 @@
+[
+  {
+    "name": "a whole number",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": 1
+        }
+      },
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": 1.0
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":1},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:cc9cc3829fc33422880506b0f2cea24038d2997e247fd1a0a62877119dfa3ce3"
+  },
+  {
+    "name": "a fraction",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": 0.25
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":2.5e-1},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:c4c0989f86624f951fa19007487484b227e94ff6fae2ba2f1e59e22eee2f4741"
+  },
+  {
+    "name": "a large whole number",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": 9007199254740993
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":9007199254740993},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:67a59bc72b72bf1050cd65407ac799a97251b45c1c6eadc805889304dce317aa"
+  },
+  {
+    "name": "an accented letter",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": "caf\u00e9"
+        }
+      },
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": "cafe\u0301"
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":\"caf\u00e9\"},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:ee2e4d6cf872e536f7ae3c8a287ff5068e0c362389344fef4d9c3e2af3f9311a"
+  },
+  {
+    "name": "a string that needs escapes",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": "a \"b\"\n\t\u0001/"
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":\"a \\\"b\\\"\\n\\t\\u0001/\"},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:0b1b5d810696fd547e5869da457227c6bc86e5dd958454eeb095edfdbfdabf19"
+  },
+  {
+    "name": "null",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": null
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":null},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:b14671679241a2ead82a3b0ac65d4767a0ccf66149d786cdb9079f37906a9c02"
+  },
+  {
+    "name": "a relationship with qualifiers",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "entity": "concept:y"
+        },
+        "qualifiers": {
+          "n": 2.0,
+          "columns": [
+            "b",
+            "a"
+          ]
+        }
+      },
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "entity": "concept:y"
+        },
+        "qualifiers": {
+          "columns": [
+            "b",
+            "a"
+          ],
+          "n": 2
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"entity\":\"concept:y\"},\"predicate\":\"p\",\"qualifiers\":{\"columns\":[\"b\",\"a\"],\"n\":2},\"subject\":\"concept:x\"}",
+    "id": "v1:460a58608aa182dfaea7447333e9b1417d9aec80bc18c1570b6e8ccde5cdd321"
+  },
+  {
+    "name": "a validity",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": "v"
+        },
+        "valid": {
+          "from": "2026-01-01",
+          "until": "2026-06-30T12:00:00.500Z"
+        }
+      },
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "literal": "v"
+        },
+        "valid": {
+          "from": "2026-01-01T02:00:00+02:00",
+          "until": "2026-06-30T12:00:00.5Z"
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"literal\":\"v\"},\"predicate\":\"p\",\"subject\":\"concept:x\",\"valid\":{\"from\":\"2026-01-01T00:00:00Z\",\"until\":\"2026-06-30T12:00:00.5Z\"}}",
+    "id": "v1:7d678a541fdd342dc0140707a56338cf2e03775139a3328bafe3d949f25436e4"
+  },
+  {
+    "name": "an entity id is kept as written",
+    "claims": [
+      {
+        "subject": "concept:x",
+        "predicate": "p",
+        "object": {
+          "entity": "concept:cafe\u0301"
+        }
+      }
+    ],
+    "canonical": "{\"object\":{\"entity\":\"concept:cafe\u0301\"},\"predicate\":\"p\",\"subject\":\"concept:x\"}",
+    "id": "v1:ec21019a9ba0208d734efdd9b4568038b14425df97b079fd216e47f50ae9dcba"
+  }
+]

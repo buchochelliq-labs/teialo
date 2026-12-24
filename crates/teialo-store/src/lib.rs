@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::canonical::canonical_text;
 use teialo_core::{Authority, Claim, Layer, Provenance, Record};
 
 #[cfg(any(test, feature = "conformance"))]
@@ -107,7 +108,8 @@ pub struct StoredProposal {
 pub trait Store: Send {
     /// Atomically replace one source's records with a complete new generation:
     /// after an error, the previous one is still there. A record attributed to
-    /// another source or layer is refused (see [`check_attribution`]), and a
+    /// another source or layer is refused, and so is one whose validity is
+    /// not a date (see [`check_records`]), and a
     /// claim a source states twice is kept once.
     fn replace_source(&mut self, state: &SourceState, records: &[Record]) -> Result<()>;
 
@@ -209,7 +211,7 @@ type Edges = BTreeMap<EdgeKey, Edge>;
 
 fn edge_key(claim: &Claim) -> Result<EdgeKey> {
     let object = claim.object.entity().ok_or_else(|| StoreError::Invalid(format!("`{} {}` is not a relationship", claim.subject, claim.predicate)))?;
-    Ok((claim.subject.clone(), claim.predicate.clone(), object.to_string(), serde_json::to_string(&claim.qualifiers)?))
+    Ok((claim.subject.clone(), claim.predicate.clone(), object.to_string(), canonical_text(&claim.qualifiers)?))
 }
 
 fn add_edge(edges: &mut Edges, key: EdgeKey, record: Record) {
@@ -226,9 +228,10 @@ fn collect_edges(records: Vec<Record>) -> Result<Vec<Edge>> {
     Ok(edges.into_values().collect())
 }
 
-/// Refuse a generation with a record attributed to another source or layer.
+/// Refuse a generation with a record attributed to another source or layer, or
+/// with a validity that cannot be read.
 /// Every backend calls this before it writes.
-pub fn check_attribution(state: &SourceState, records: &[Record]) -> Result<()> {
+pub fn check_records(state: &SourceState, records: &[Record]) -> Result<()> {
     for record in records {
         if record.provenance.source_id != state.source_id || record.provenance.layer != state.layer {
             return Err(StoreError::Invalid(format!(
@@ -236,6 +239,7 @@ pub fn check_attribution(state: &SourceState, records: &[Record]) -> Result<()> 
                 record.provenance.source_id, record.provenance.layer, state.source_id, state.layer
             )));
         }
+        record.claim.valid.check().map_err(|e| StoreError::Invalid(format!("`{} {}`: {e}", record.claim.subject, record.claim.predicate)))?;
     }
     Ok(())
 }

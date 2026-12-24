@@ -626,6 +626,7 @@ impl Graph {
     /// its provenance, conflicts, and pending proposals marked as proposed.
     /// `None` when no source says anything about `id`.
     pub fn view(&self, id: &str, as_of: Option<String>) -> Result<Option<EntityView>> {
+        check_instant(as_of.as_deref())?;
         self.read(|ws, store| {
             if store.records_about(id)?.is_empty() {
                 return Ok(None);
@@ -702,6 +703,17 @@ fn omitted_note(structure_only: usize, more: &str) -> Option<String> {
         parts.push(more.to_string());
     }
     (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// A question about a moment that cannot be read has no answer; without this it
+/// would look as if nothing held then.
+fn check_instant(as_of: Option<&str>) -> Result<()> {
+    match as_of {
+        Some(text) if teialo_core::Instant::parse(text).is_none() => {
+            Err(GraphError::InvalidRequest(format!("`as_of` is `{text}`, which is not an ISO 8601 date such as `2026-01-31` or `2026-01-31T09:00:00Z`")))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl Graph {
@@ -821,6 +833,7 @@ impl Graph {
     /// One entity's facts, one line each with source and authority; with
     /// [`Detail::Full`], the whole resolved view too.
     pub fn entity(&self, req: EntityRequest) -> Result<EntityResponse> {
+        check_instant(req.as_of.as_deref())?;
         self.read(|ws, store| {
             let found = store.entity_exists(&req.id)?;
             let scope = match &req.as_of {

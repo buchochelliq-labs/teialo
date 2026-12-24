@@ -83,7 +83,7 @@ the top level of a header or record is an error.
 | `claim.subject`, `claim.predicate` | Required. |
 | `claim.object` | Required. `{"literal": <any JSON>}` or `{"entity": "<id>"}`. |
 | `claim.qualifiers` | An object describing the statement itself, such as a relationship's cardinality. |
-| `claim.valid` | `from` (inclusive) and `until` (exclusive), ISO 8601. |
+| `claim.valid` | `from` (inclusive) and `until` (exclusive), ISO 8601: `2026-01-31`, or `2026-01-31T09:00:00Z`. A record with a date that cannot be read stops the sync. |
 | `authority` | `declared`, `observed`, `inferred` or `reviewed`. |
 | `locator` | Where the fact is in the original. |
 | `source_version` | This record's version, when it differs from the snapshot's. |

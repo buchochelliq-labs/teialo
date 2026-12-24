@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use teialo_core::canonical::same_qualifiers;
 use teialo_core::{Authority, ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{ProposalStatus, Store};
 
@@ -316,7 +317,7 @@ fn entity_page(
             p.values
                 .iter()
                 .chain(p.conflict.iter().flat_map(|c| c.candidates.iter()))
-                .any(|v| v.object.entity() == Some(id.as_str()) && v.qualifiers == edge.qualifiers)
+                .any(|v| v.object.entity() == Some(id.as_str()) && same_qualifiers(&v.qualifiers, &edge.qualifiers))
         });
         if !holds {
             continue;

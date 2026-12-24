@@ -154,6 +154,7 @@ pub fn validate(request: &ProposalRequest) -> Result<()> {
     if request.rationale.trim().is_empty() {
         return Err(invalid("a rationale is required"));
     }
+    request.valid.check().map_err(invalid)?;
     let size = serde_json::to_string(request).map(|s| s.len()).unwrap_or(usize::MAX);
     if size > MAX_TEXT {
         return Err(invalid(format!("proposal is {size} bytes; the limit is {MAX_TEXT}")));
@@ -249,6 +250,8 @@ pub fn accept(workspace: &Workspace, store: &mut dyn Store, digest: &str, accept
         return Err(invalid("acceptance must name the reviewer"));
     }
     let request: ProposalRequest = serde_json::from_value(stored.payload).map_err(|e| invalid(e.to_string()))?;
+    // One stored before dates were checked would stop the whole pack from syncing.
+    request.valid.check().map_err(invalid)?;
     let (target, dir) = workspace.proposal_target()?;
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(ACCEPTED_FILE);

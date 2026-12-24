@@ -263,6 +263,36 @@ mod tests {
     }
 
     #[test]
+    fn sources_agree_however_each_writes_the_value() {
+        let literal = |value: serde_json::Value| Claim::literal("concept:x", "p", value);
+        let from = |date: &str| {
+            let mut claim = literal("v".into());
+            claim.valid.from = Some(date.into());
+            claim
+        };
+        let resolver = Resolver { as_of: Some("2026-06-01T00:00:00Z".into()), ..Default::default() };
+        let resolve = |a: &Claim, b: &Claim| {
+            let records = [rec(a.clone(), "one", Authority::Declared), rec(b.clone(), "two", Authority::Declared)];
+            resolver.resolve_entity("concept:x", &records, &Schema::default()).properties.remove(0)
+        };
+        for (a, b) in [
+            (literal(1.into()), literal(1.0.into())),
+            (literal("caf\u{e9}".into()), literal("cafe\u{301}".into())),
+            (from("2026-01-01"), from("2026-01-01T00:00:00Z")),
+            (from("2026-01-01T02:00:00+02:00"), from("2026-01-01")),
+        ] {
+            let property = resolve(&a, &b);
+            assert!(property.conflict.is_none(), "{a:?} and {b:?}");
+            assert_eq!(property.values.len(), 1);
+            assert_eq!(property.values[0].sources.len(), 2);
+            assert_eq!(property.values[0].object, a.object, "shown as the first source wrote it");
+        }
+        for (a, b) in [(literal(1.into()), literal(2.into())), (literal(1.into()), literal("1".into())), (from("2026-01-01"), from("2026-01-02"))] {
+            assert!(resolve(&a, &b).conflict.is_some(), "{a:?} and {b:?}");
+        }
+    }
+
+    #[test]
     fn priority_selects_but_keeps_conflict() {
         let records = [def("central", "A buyer"), def("repo", "An account holder")];
         let resolver = Resolver { priority: vec!["repo".into(), "central".into()], ..Default::default() };

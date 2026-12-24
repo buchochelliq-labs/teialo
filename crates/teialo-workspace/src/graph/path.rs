@@ -19,6 +19,7 @@ use super::Result;
 use crate::{SourceRole, Workspace, compact};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use teialo_core::canonical::{canonical_text, same_qualifiers};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Edge, Store};
 
@@ -78,7 +79,7 @@ pub struct PathResponse {
 type Current = BTreeMap<(String, String, String), (Value, bool)>;
 
 fn key(predicate: &str, object: &str, qualifiers: &BTreeMap<String, serde_json::Value>) -> (String, String, String) {
-    (predicate.to_string(), object.to_string(), serde_json::to_string(qualifiers).unwrap_or_default())
+    (predicate.to_string(), object.to_string(), canonical_text(qualifiers).unwrap_or_default())
 }
 
 /// Usable values only: a candidate source priority rejected is not a step.
@@ -206,7 +207,8 @@ pub fn find(workspace: &Workspace, store: &dyn Store, req: &PathRequest, resolve
         }
         let mut options: Vec<&(String, Edge)> = parents.get(&node).map(|p| p.iter().collect()).unwrap_or_default();
         options.sort_by(|a, b| (&b.0, &b.1.predicate).cmp(&(&a.0, &a.1.predicate)));
-        options.dedup_by(|a, b| a.0 == b.0 && a.1.predicate == b.1.predicate && a.1.subject == b.1.subject && a.1.qualifiers == b.1.qualifiers);
+        options
+            .dedup_by(|a, b| a.0 == b.0 && a.1.predicate == b.1.predicate && a.1.subject == b.1.subject && same_qualifiers(&a.1.qualifiers, &b.1.qualifiers));
         for (parent, edge) in options {
             let mut next = suffix.clone();
             next.push(edge.clone());
