@@ -1,0 +1,20 @@
+name: Newest Rust
+
+# CI's checks with the newest stable Rust, once a week. CI pins its version, so
+# without this nothing would say when a new release has something to fix. No
+# pull request waits for it. When it fails: fix what it reports and raise the
+# version in ci.yml, in one pull request.
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+    with:
+      rust: stable
