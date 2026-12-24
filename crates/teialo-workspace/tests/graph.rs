@@ -217,3 +217,43 @@ fn a_graph_is_shared_between_threads() {
         .collect();
     assert!(threads.into_iter().all(|t| t.join().unwrap()));
 }
+
+#[test]
+fn sources_that_write_one_fact_differently_agree() {
+    let limit = |value: serde_json::Value, from: &str| {
+        let mut claim = Claim::literal("concept:account", "seats", value);
+        claim.valid.from = Some(from.into());
+        claim
+    };
+    let graph = Graph::builder()
+        .claims("central", Layer::Central, Authority::Declared, [limit(5.into(), "2020-01-01")])
+        .claims("crm", Layer::Repository, Authority::Declared, [limit(5.0.into(), "2020-01-01T01:00:00+01:00")])
+        .build()
+        .unwrap();
+    graph.sync(&Default::default()).unwrap();
+    let account = entity(&graph, "concept:account");
+    assert!(account.unresolved_conflicts.is_empty(), "{:?}", account.facts);
+    let view = graph.view("concept:account", None).unwrap().unwrap();
+    let seats = &view.property("seats").unwrap().values;
+    assert_eq!((seats.len(), seats[0].sources.len()), (1, 2), "{seats:?}");
+}
+
+#[test]
+fn a_date_that_cannot_be_read_is_refused_wherever_it_comes_from() {
+    let (claims, denied) = (Arc::new(Mutex::new(crm())), Arc::new(AtomicBool::new(false)));
+    let graph = Graph::builder().source(Crm { claims: claims.clone(), denied, attributed_to: "crm" }).build().unwrap();
+    graph.sync(&Default::default()).unwrap();
+
+    claims.lock().unwrap()[1].valid.until = Some("next year".into());
+    let reports = graph.sync(&Default::default()).unwrap();
+    let SyncOutcome::Failed { error, code } = &reports[0].outcome else { panic!("{reports:?}") };
+    assert_eq!(code, "source_invalid");
+    assert!(error.contains("concept:account onto:label") && error.contains("`next year`"), "{error}");
+    assert!(entity(&graph, "concept:account").found, "the records from before the failure are gone");
+
+    let asked = graph.view("concept:account", Some("yesterday".into())).unwrap_err();
+    assert!(matches!(&asked, GraphError::InvalidRequest(m) if m.contains("yesterday")), "{asked:?}");
+    let asked = graph.entity(EntityRequest { id: "concept:account".into(), as_of: Some("yesterday".into()), ..Default::default() }).unwrap_err();
+    assert_eq!(asked.code(), "invalid_request");
+    assert!(graph.view("concept:account", Some("2026-01".into())).unwrap().is_some());
+}

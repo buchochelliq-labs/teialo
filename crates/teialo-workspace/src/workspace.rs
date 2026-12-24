@@ -374,6 +374,10 @@ impl Workspace {
                 if record.provenance.source_id != config.id || record.provenance.layer != config.layer {
                     return Err(WorkspaceError::Config(format!("source `{}` returned a record attributed to `{}`", config.id, record.provenance.source_id)));
                 }
+                record.claim.valid.check().map_err(|e| SourceError::Invalid {
+                    source_id: config.id.clone(),
+                    message: format!("`{} {}`: {e}", record.claim.subject, record.claim.predicate),
+                })?;
                 record.provenance.retrieved_at.get_or_insert_with(|| retrieved_at.clone());
                 if record.provenance.source_version.is_none() {
                     record.provenance.source_version = version.clone();

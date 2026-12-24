@@ -28,6 +28,7 @@ pub fn run(open: Open) {
         ("generations are replaced per source", generations),
         ("a refused generation changes nothing", refused_generation),
         ("repeated claims are kept once", repeated_claims),
+        ("a validity that is not a date is refused", unreadable_dates),
         ("records keep every field", round_trip),
         ("records come in the order stored", record_order),
         ("relationships are found from both ends", relationships),
@@ -148,6 +149,21 @@ fn repeated_claims(open: Open) {
     store.replace_source(&state("core", 2), &[record(label("a", "A"), "core"), again]).unwrap();
     assert_eq!(store.records_about("a").unwrap(), [record(label("a", "A"), "core")], "the first is kept");
     assert_eq!(store.sources().unwrap()[0].record_count, 2, "the state is stored as given");
+    // The same claim however it is written; it keeps the first spelling.
+    let size = |value: serde_json::Value| Claim::literal("a", "size", value);
+    put(&mut store, "core", vec![size(1.0.into()), size(1.into()), size(2.into())]);
+    let kept: Vec<Claim> = store.records_about("a").unwrap().into_iter().map(|r| r.claim).collect();
+    assert_eq!(kept, [size(1.0.into()), size(2.into())]);
+}
+
+fn unreadable_dates(open: Open) {
+    let mut store = open();
+    put(&mut store, "core", vec![label("a", "A")]);
+    let mut claim = label("a", "B");
+    claim.valid.until = Some("next year".into());
+    let error = store.replace_source(&state("core", 1), &[record(claim, "core")]).unwrap_err().to_string();
+    assert!(error.contains("next year"), "{error}");
+    assert_eq!(store.records_about("a").unwrap(), [record(label("a", "A"), "core")], "the previous generation is still there");
 }
 
 fn round_trip(open: Open) {
@@ -214,6 +230,17 @@ fn edges(open: Open) {
     assert_eq!(sources, [vec!["core", "repo"], vec!["core"]], "two keys are two edges, and a proposal is none: {edges:?}");
     assert_eq!(edges[0].qualifiers["from_columns"], serde_json::json!(["billing_id"]));
     assert_eq!(store.neighbors("orders", 1, 10).unwrap().edges, edges);
+
+    // Qualifiers are compared by what they say.
+    let weighted = |weight: serde_json::Value| {
+        let mut claim = Claim::relation("a", "near", "b");
+        claim.qualifiers.insert("weight".into(), weight);
+        claim
+    };
+    put(&mut store, "core", vec![weighted(1.into())]);
+    put(&mut store, "repo", vec![weighted(1.0.into())]);
+    let edges = store.edges_of("a").unwrap();
+    assert_eq!((edges.len(), edges[0].sources.len()), (1, 2), "{edges:?}");
 }
 
 fn edges_at(open: Open) {

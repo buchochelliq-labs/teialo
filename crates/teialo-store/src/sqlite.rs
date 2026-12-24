@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use teialo_core::{Authority, Claim, Provenance, Record, vocab};
 
-use crate::{ProposalStatus, Result, SearchHit, SourceState, Store, StoreError, StoredProposal, check_attribution};
+use crate::{ProposalStatus, Result, SearchHit, SourceState, Store, StoreError, StoredProposal, check_records};
 
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
@@ -22,8 +22,8 @@ pub struct SqliteStore {
     conn: Connection,
 }
 
-/// Bump when a derived table changes shape; see [`SqliteStore::init`].
-const SCHEMA_VERSION: i64 = 1;
+/// Bump when a derived table changes shape, or claim ids do; see [`SqliteStore::init`].
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS sources (
@@ -87,6 +87,7 @@ impl SqliteStore {
         }
         tx.execute_batch(SCHEMA)?;
         if version < SCHEMA_VERSION {
+            recompute_claim_ids(&tx)?;
             rebuild_text_index(&tx)?;
             tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         }
@@ -116,9 +117,26 @@ impl SqliteStore {
     }
 }
 
+/// Give every record the id its claim has now. Where one source's claims have
+/// become the same claim, the first is kept, as when a source is stored.
+fn recompute_claim_ids(tx: &Transaction) -> Result<()> {
+    let rows: Vec<(i64, String)> = tx
+        .prepare("SELECT id, claim_json FROM records ORDER BY id")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut update = tx.prepare("UPDATE OR IGNORE records SET claim_id = ?2 WHERE id = ?1")?;
+    for (id, claim) in rows {
+        let claim: Claim = serde_json::from_str(&claim)?;
+        if update.execute(params![id, claim.id()])? == 0 {
+            tx.execute("DELETE FROM records WHERE id = ?1", [id])?;
+        }
+    }
+    Ok(())
+}
+
 impl Store for SqliteStore {
     fn replace_source(&mut self, state: &SourceState, records: &[Record]) -> Result<()> {
-        check_attribution(state, records)?;
+        check_records(state, records)?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM sources WHERE source_id = ?1", [&state.source_id])?;
         tx.execute(
@@ -309,5 +327,37 @@ mod tests {
         let store = SqliteStore::open(&dir).unwrap();
         assert_eq!(store.search("customers", 5).unwrap().len(), 1);
         let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn upgrading_an_old_store_gives_claims_their_new_ids_and_keeps_proposals() {
+        let file = std::env::temp_dir().join(format!("teialo-store-claim-ids-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let old = [Claim::literal("a", "size", 1), Claim::literal("a", "size", 1.0), Claim::literal("a", "size", 2)];
+        {
+            let conn = Connection::open(&file).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            conn.execute("INSERT INTO sources VALUES ('core', 'test', 'central', NULL, 'now', 3)", []).unwrap();
+            let provenance = serde_json::to_string(&Provenance::new("core", Layer::Central, Authority::Declared)).unwrap();
+            for claim in &old {
+                conn.execute(
+                    "INSERT INTO records (source_id, claim_id, subject, predicate, claim_json, provenance_json) VALUES ('core', ?1, 'a', 'size', ?2, ?3)",
+                    params![teialo_core::digest::canonical_digest(claim), serde_json::to_string(claim).unwrap(), provenance],
+                )
+                .unwrap();
+            }
+            conn.execute("INSERT INTO proposals VALUES ('abc', 'pending', 'now', '{}')", []).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+        }
+        // Opened twice: the second time there is nothing left to do.
+        for _ in 0..2 {
+            let store = SqliteStore::open(&file).unwrap();
+            let ids: Vec<String> =
+                store.conn.prepare("SELECT claim_id FROM records ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+            assert_eq!(ids, [old[0].id(), old[2].id()], "one source stating a claim twice states it once");
+            assert_eq!(store.records_about("a").unwrap()[0].claim, old[0]);
+            assert_eq!(store.proposals(Some(ProposalStatus::Pending)).unwrap()[0].digest, "abc");
+        }
+        let _ = std::fs::remove_file(&file);
     }
 }

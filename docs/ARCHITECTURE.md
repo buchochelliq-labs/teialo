@@ -28,7 +28,9 @@ Record      = Claim + Provenance
   it), `declared` (a system that owns the fact), `observed` (deterministically
   derived), `inferred` (heuristic or model) or `proposed` (pending, never a value).
 - Claim ids are content hashes, so agreement between sources is detected by
-  identity, never by matching names.
+  identity, never by matching names. The hash is of a canonical form, so `1`
+  and `1.0`, or one date written two ways, agree; [CLAIM-IDS.md](CLAIM-IDS.md)
+  specifies it.
 - Schema is itself claims: `onto:type`, `onto:label`, `onto:definition`,
   `onto:alias`, `onto:cardinality`, `onto:range`, `onto:subtype_of`.
 
