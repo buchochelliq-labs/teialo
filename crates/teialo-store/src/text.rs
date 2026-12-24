@@ -236,7 +236,7 @@ fn has_vowel(word: &[u8]) -> bool {
 /// Ends consonant, vowel, consonant, where the last is not w, x or y.
 fn ends_in_short_syllable(word: &[u8]) -> bool {
     let shape: Vec<bool> = consonants(word).collect();
-    shape.ends_with(&[true, false, true]) && !matches!(word[word.len() - 1], b'w' | b'x' | b'y')
+    shape.ends_with(&[true, false, true]) && !matches!(word[word.len() - 1], b'w'..=b'y')
 }
 
 #[cfg(test)]

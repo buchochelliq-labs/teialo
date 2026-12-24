@@ -167,6 +167,16 @@ as a browsable, deterministic wiki.
 | [#23](https://github.com/buchochelliq-labs/teialo/issues/23) | SHACL shapes to validate packs and proposals |
 | [#22](https://github.com/buchochelliq-labs/teialo/issues/22) | Full GraphRAG over unstructured sources |
 
+### Long-term vision
+
+An aspiration, well beyond the options above. Teialo stays complete as a
+single local instance, with no network or server; distribution would be an
+optional layer on top.
+
+| # | Issue |
+|---|---|
+| [#48](https://github.com/buchochelliq-labs/teialo/issues/48) | Teialo as a distributed knowledge graph: instances share signed, traceable facts, and each decides whom it trusts |
+
 Data-specific work stays in open-data-suite-ontology's own backlog: verified
 SQL queries, semantic layers, ODCS contracts, OpenLineage, dbt benchmarks and
 the Microsoft IQ sources. When OpenDataSuite adopts Teialo, these become
