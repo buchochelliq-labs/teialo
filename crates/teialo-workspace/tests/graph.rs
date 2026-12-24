@@ -257,3 +257,22 @@ fn a_date_that_cannot_be_read_is_refused_wherever_it_comes_from() {
     assert_eq!(asked.code(), "invalid_request");
     assert!(graph.view("concept:account", Some("2026-01".into())).unwrap().is_some());
 }
+
+#[test]
+fn a_relationship_is_one_relationship_however_its_qualifiers_are_written() {
+    let near = |weight: serde_json::Value, until: Option<&str>| {
+        let mut claim = Claim::relation("concept:deal", "near", "concept:account");
+        claim.qualifiers.insert("weight".into(), weight);
+        claim.valid.until = until.map(str::to_string);
+        claim
+    };
+    // The first source's statement has ended, and it is the one whose spelling the edge has.
+    let graph = Graph::builder()
+        .claims("old", Layer::Repository, Authority::Declared, [near(1.into(), Some("2020-01-01"))])
+        .claims("new", Layer::Repository, Authority::Declared, [near(1.0.into(), None)])
+        .build()
+        .unwrap();
+    graph.sync(&Default::default()).unwrap();
+    let path = graph.path(PathRequest { from: "concept:deal".into(), to: "concept:account".into(), max_hops: None }).unwrap();
+    assert!(path.found, "{path:?}");
+}

@@ -19,7 +19,7 @@ use super::Result;
 use crate::{SourceRole, Workspace, compact};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use teialo_core::canonical::same_qualifiers;
+use teialo_core::canonical::{canonical_text, same_qualifiers};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Edge, Store};
 
@@ -79,7 +79,7 @@ pub struct PathResponse {
 type Current = BTreeMap<(String, String, String), (Value, bool)>;
 
 fn key(predicate: &str, object: &str, qualifiers: &BTreeMap<String, serde_json::Value>) -> (String, String, String) {
-    (predicate.to_string(), object.to_string(), serde_json::to_string(qualifiers).unwrap_or_default())
+    (predicate.to_string(), object.to_string(), canonical_text(qualifiers).unwrap_or_default())
 }
 
 /// Usable values only: a candidate source priority rejected is not a step.
