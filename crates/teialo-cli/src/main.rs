@@ -120,6 +120,12 @@ enum Command {
         #[arg(long, requires = "confirm")]
         by: Option<String>,
     },
+    /// Words that teams count differently: what each means to your team, and
+    /// what else it can mean.
+    Meanings {
+        #[command(subcommand)]
+        action: Option<MeaningAction>,
+    },
     /// Review proposals made by agents.
     Proposals {
         #[command(subcommand)]
@@ -170,6 +176,16 @@ enum WikiAction {
         #[arg(long)]
         check: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum MeaningAction {
+    /// Say what a word means to your team.
+    ///
+    /// teialo meanings use concept:customer concept:buyer
+    Use { word: String, meaning: String },
+    /// Go back to the shared default for a word.
+    Reset { word: String },
 }
 
 #[derive(Subcommand)]
@@ -326,6 +342,37 @@ fn check(graph: &Graph) -> Result<ExitCode> {
         cited.len()
     ));
     Ok(ExitCode::FAILURE)
+}
+
+/// `teialo meanings`: each word with every meaning, the team's marked.
+fn meanings(graph: &Graph, action: Option<MeaningAction>) -> Result<()> {
+    let (word, meaning) = match action {
+        Some(MeaningAction::Use { word, meaning }) => (word, Some(meaning)),
+        Some(MeaningAction::Reset { word }) => (word, None),
+        None => {
+            let words = graph.meanings()?;
+            if words.is_empty() {
+                note(
+                    "No word has several meanings. To give one a meaning, link the meaning to the word, for example: teialo add concept:buyer meaning_of concept:customer",
+                );
+            } else if let Some(console) = ui::stdout() {
+                console.print(&ui::meanings(&words));
+            } else {
+                for word in &words {
+                    println!("{}\n  {}", word.word, word.why);
+                    word.meanings.iter().for_each(|m| println!("  {} {m}", if word.is_chosen(m) { "*" } else { "-" }));
+                }
+            }
+            return Ok(());
+        }
+    };
+    let path = graph.choose_meaning(&word, meaning.as_deref())?;
+    match meaning {
+        Some(meaning) => done(&format!("For your team, {word} now means {meaning}. Commit {path}.")),
+        None => done(&format!("Removed your team's choice for {word}; the shared default counts, if there is one. Commit {path}.")),
+    }
+    note("Agents that ask Teialo see it now; the written digest changes at the next `teialo sync`.");
+    Ok(())
 }
 
 /// `teialo proposals review`: the screen, then what is left to do.
@@ -507,6 +554,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
             None => note(&format!("`{source}` runs no command from teialo.toml; nothing to trust.")),
         },
+        Command::Meanings { action } => meanings(&graph, action)?,
         Command::Check { confirm: Some(id), lines, by } => {
             let path = graph.confirm_cited(&id, &reviewer(by)?, lines.as_deref())?;
             done(&format!("Confirmed. Review and commit {path}."));

@@ -26,6 +26,7 @@ use teialo_store::Store;
 use teialo_workspace::behaviours::{Behaviours, Place, is_schema_entry};
 use teialo_workspace::graph::{GraphError, NewFact, SearchRequest, instruction_like};
 use teialo_workspace::layouts::{self, Layout};
+use teialo_workspace::meanings::{Choice, Meanings};
 use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact};
 
 use crate::ui;
@@ -86,6 +87,7 @@ fn router(graph: Graph, by: String, key: String, port: u16) -> Router {
         .route("/add", post(add_facts))
         .route("/remove", post(remove))
         .route("/layout", post(set_layout))
+        .route("/meaning", post(choose_meaning))
         .route("/proposals", get(proposals))
         .route("/decide", post(decide))
         .route("/cited", get(cited))
@@ -299,14 +301,33 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
                 }
                 properties.push(json!({ "predicate": p.predicate, "label": label(&p.predicate)?, "facts": facts }));
             }
+            let behaviours = Behaviours::load(ws, store)?;
+            let words = Meanings::load(ws, store, &behaviours, &ws.now())?;
+            let word = match words.words().get(&id) {
+                Some(word) => {
+                    let options = words.described(ws, store, &id)?.into_iter().map(|m| {
+                        let counted = m.counted_by.iter().map(|by| Ok(json!({ "id": by, "label": label(by)? }))).collect::<Result<Vec<_>, GraphError>>()?;
+                        let orders = m.definition.as_deref().is_some_and(instruction_like);
+                        Ok(json!({ "id": m.id, "label": m.label.unwrap_or_else(|| plain(&m.id)), "about": m.definition, "instructions": orders, "counted_by": counted }))
+                    });
+                    let by = match &word.choice {
+                        Choice::Team(_) => "team",
+                        Choice::Shared(..) => "shared",
+                        Choice::Unset(_) => "nobody",
+                    };
+                    json!({ "chosen": word.choice.meaning(), "by": by, "options": options.collect::<Result<Vec<_>, GraphError>>()? })
+                }
+                None => Json_::Null,
+            };
+            let meaning_of = words.words_of(&id).map(|w| Ok(json!({ "id": w, "label": label(w)? }))).collect::<Result<Vec<_>, GraphError>>()?;
             let mut links = Vec::new();
             for edge in store.edges_at(&id, &ws.now())? {
-                if edge.object == id && edge.subject != id && edge.predicate != vocab::TYPE {
+                if edge.object == id && edge.subject != id && edge.predicate != vocab::TYPE && !behaviours.meanings().any(|m| m.of == edge.predicate) {
                     links.push(json!({ "id": edge.subject, "label": label(&edge.subject)?, "predicate": label(&edge.predicate)? }));
                 }
             }
             let types: Vec<String> = view.iter().flat_map(|v| v.entities(vocab::TYPE)).map(str::to_string).collect();
-            Ok(json!({ "id": id, "label": label(&id)?, "found": view.is_some(), "types": types, "properties": properties, "links": links }))
+            Ok(json!({ "id": id, "label": label(&id)?, "found": view.is_some(), "types": types, "properties": properties, "links": links, "word": word, "meaning_of": meaning_of, "mixed": words.mixed([id.as_str()]) }))
         })
     })
     .await
@@ -358,6 +379,21 @@ async fn set_layout(State(app): Shared, Json(change): Json<Arrange>) -> Response
             }
             Ok(json!({}))
         })
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Chosen {
+    word: String,
+    /// `None`: back to the shared default.
+    meaning: Option<String>,
+}
+
+async fn choose_meaning(State(app): Shared, Json(chosen): Json<Chosen>) -> Response {
+    answer(app, move |app| {
+        app.graph.choose_meaning(&chosen.word, chosen.meaning.as_deref())?;
+        Ok(json!({}))
     })
     .await
 }

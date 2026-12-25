@@ -8,7 +8,9 @@
 //!   relationship ties them to particular entities (a team's standards);
 //! - a **lifecycle**: its entities are open or closed and affect others for a
 //!   time, so current answers list only the open ones (known issues);
-//! - a **glossary**: its entities are the terms the overview lists.
+//! - a **glossary**: its entities are the terms the overview lists;
+//! - **meanings**: its entities can be words that teams count differently,
+//!   each meaning an entity of its own (see [`crate::meanings`]).
 //!
 //! ```yaml
 //! behaviours:
@@ -67,6 +69,23 @@ pub struct Behaviour {
     pub always_on: Option<AlwaysOn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifecycle: Option<Lifecycle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meanings: Option<MeaningOf>,
+}
+
+/// The relationships that say one word has several meanings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeaningOf {
+    /// From a meaning to the shared word.
+    pub of: String,
+    /// From what counts or measures something to the meaning it counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted_by: Option<String>,
+    /// From the word to the meaning it has for a team that has not chosen;
+    /// used only from a source of the central layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
 }
 
 /// The terms people use: the overview lists them with their aliases.
@@ -134,6 +153,7 @@ pub struct Section {
     pub glossary: Option<Glossary>,
     pub always_on: Option<AlwaysOn>,
     pub lifecycle: Option<Lifecycle>,
+    pub meanings: Option<MeaningOf>,
 }
 
 impl Section {
@@ -209,6 +229,7 @@ impl Behaviours {
                     section.glossary = section.glossary.take().or(behaviour.glossary);
                     section.always_on = section.always_on.take().or(behaviour.always_on);
                     section.lifecycle = section.lifecycle.take().or(behaviour.lifecycle);
+                    section.meanings = section.meanings.take().or(behaviour.meanings);
                 }
                 None => sections.push(Section {
                     // One folder inside the wiki, whatever the claim says: a
@@ -222,6 +243,7 @@ impl Behaviours {
                     glossary: behaviour.glossary,
                     always_on: behaviour.always_on,
                     lifecycle: behaviour.lifecycle,
+                    meanings: behaviour.meanings,
                 }),
             }
         }
@@ -324,6 +346,11 @@ impl Behaviours {
     /// The sections whose entities come with every answer.
     pub fn always_on(&self) -> impl Iterator<Item = (&Section, &AlwaysOn)> {
         self.sections.iter().filter_map(|s| s.always_on.as_ref().map(|a| (s, a)))
+    }
+
+    /// The relationships that give a word several meanings.
+    pub fn meanings(&self) -> impl Iterator<Item = &MeaningOf> {
+        self.sections.iter().filter_map(|s| s.meanings.as_ref())
     }
 
     /// The glossary an entity of these types is a term of, if any.

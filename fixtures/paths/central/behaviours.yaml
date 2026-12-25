@@ -5,6 +5,7 @@ behaviours:
     types: [BusinessConcept]
     order: 10
     glossary: { represented_by: represents }
+    meanings: { of: meaning_of, counted_by: counts, default: default_meaning }
   - section: Columns
     types: [Attribute]
     order: 15

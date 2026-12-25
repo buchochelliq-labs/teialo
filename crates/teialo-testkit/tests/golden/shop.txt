@@ -680,6 +680,13 @@ What the team's ontology holds and where to look, not every detail. Before relyi
       "summary": "A known issue's state: open, fixed or wont_fix."
     },
     {
+      "id": "affects",
+      "types": [
+        "onto:Predicate"
+      ],
+      "summary": "An asset or column (`<node id>#<column>`) a known issue affects. Its `valid` range is when the issue affected it: `from` when it started, `u…"
+    },
+    {
       "id": "ticket",
       "types": [
         "onto:Predicate"
@@ -692,13 +699,6 @@ What the team's ontology holds and where to look, not every detail. Before relyi
         "onto:Predicate"
       ],
       "summary": "How to get correct results while a known issue is open."
-    },
-    {
-      "id": "affects",
-      "types": [
-        "onto:Predicate"
-      ],
-      "summary": "An asset or column (`<node id>#<column>`) a known issue affects. Its `valid` range is when the issue affected it: `from` when it started, `u…"
     },
     {
       "id": "known_issue",

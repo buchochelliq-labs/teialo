@@ -187,7 +187,9 @@ the agreed definition, and finance and sales disagreeing about ARR. Its nine
 alone shows. `saas-mrr-issue-fixed` runs on a variant (`overlay`) where
 `fct_mrr`'s known issue DATA-412 is fixed: the agent must not warn about it
 for current months, while `saas-downgrade-not-churn` needs it while it is
-open. Run them with `--task saas`. Its
+open. `saas-customer-meanings` runs on another variant, where finance and
+customer success each mean something else by "customer": the agent must name
+the meaning it used and warn before mixing them. Run them with `--task saas`. Its
 [README](../fixtures/saas/README.md) says how to rebuild its dbt artifacts.
 
 ### Team wiki background

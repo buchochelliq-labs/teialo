@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::Result;
 use crate::behaviours::Behaviours;
+use crate::meanings::Meanings;
 use crate::{Workspace, compact};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -129,6 +130,7 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
     let schema = workspace.schema(store)?;
     let resolver = workspace.resolver(Some(workspace.now()));
     let behaviours = Behaviours::load(workspace, store)?;
+    let meanings = Meanings::load(workspace, store, &behaviours, &workspace.now())?;
     // Relationships from what stands for a glossary's term to the term.
     let represents: BTreeSet<&str> = behaviours.sections().iter().filter_map(|s| s.glossary.as_ref()?.represented_by.as_deref()).collect();
 
@@ -278,6 +280,9 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
                     listed.push(format!("+{} more", assets.len() - MAX_REPRESENTED_BY));
                 }
                 line.push_str(&format!("; represented by: {}", listed.join(", ")));
+            }
+            if let Some(note) = meanings.note(&c.id) {
+                line.push_str(&format!("; {note}"));
             }
             line
         })

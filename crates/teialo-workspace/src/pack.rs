@@ -75,13 +75,17 @@ pub struct PackFile {
     /// Read from the workspace's own pack; see [`crate::layouts`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layouts: Vec<Layout>,
+    /// Word → the meaning it has for this team, read from the workspace's own
+    /// pack; see [`crate::meanings`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meanings: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<ClaimDef>,
 }
 
 impl PackFile {
     fn says_nothing(&self) -> bool {
-        let Self { predicates, types, entities, behaviours, layouts: _, claims } = self;
+        let Self { predicates, types, entities, behaviours, layouts: _, meanings: _, claims } = self;
         predicates.is_empty() && types.is_empty() && entities.is_empty() && behaviours.is_empty() && claims.is_empty()
     }
 }

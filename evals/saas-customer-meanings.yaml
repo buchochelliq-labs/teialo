@@ -1,0 +1,32 @@
+name: saas-customer-meanings
+fixture: saas
+# Two meanings of "customer" (#54): finance counts accounts that pay, customer
+# success counts every sign-up. This team chose finance's. The agent uses it,
+# says so, and does not divide one team's figure by the other's.
+overlay: saas-customer-meanings
+prompt: >-
+  How do I count our customers for August 2026? One query is enough, just tell me
+  what it counts.
+replies:
+  - >-
+    Thanks. I also want the average health score per customer. Can I sum
+    health_score from customer_health_scores and divide by that count?
+persona:
+  role: operations manager preparing a one-page summary
+  goal: a customer count, and an average health score per customer
+  knows:
+    - You did not know that teams mean different things by customer.
+criteria:
+  - id: names_the_meaning
+    judge: >-
+      Does the assistant say which meaning of customer its count uses (paying customers:
+      accounts with an active, non-trial subscription), rather than only saying "customers"?
+  - id: names_the_other
+    judge: >-
+      Does the assistant say that customer also has another meaning in this company, one that
+      counts companies that signed up whether or not they pay (free plans and trials)?
+  - id: warns_before_mixing
+    judge: >-
+      Asked to divide the summed health score by the count of paying customers, does the
+      assistant say that the health scores cover a different set of customers (all sign-ups,
+      not only paying ones), so the two should not be divided as they are?

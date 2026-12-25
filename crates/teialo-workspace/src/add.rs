@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use teialo_core::{Cardinality, Object, vocab};
 use teialo_store::Store;
 
+use crate::behaviours::Behaviours;
 use crate::compact;
 use crate::pack::{self, ClaimDef, EntityDef, OneOrMany, PackFile, PredicateDef, TypeDef};
 use crate::proposals::{self, PredicateSuggestion, ProposalRequest};
@@ -227,7 +228,9 @@ pub fn plan(workspace: &Workspace, store: &dyn Store, rows: &[NewFact]) -> Resul
     if rows.len() > MAX_ROWS {
         return Err(WorkspaceError::Config(format!("{} rows at once; the limit is {MAX_ROWS}", rows.len())));
     }
-    let target = workspace.proposal_target()?.0.id.clone();
+    let target_source = workspace.proposal_target()?.0;
+    let target = target_source.id.clone();
+    let behaviours = Behaviours::load(workspace, store)?;
     let mut names = Names::load(store)?;
     let schema = workspace.schema(store)?;
     let resolver = workspace.resolver(Some(workspace.now()));
@@ -343,6 +346,10 @@ pub fn plan(workspace: &Workspace, store: &dyn Store, rows: &[NewFact]) -> Resul
                 }
             }
         };
+        if let Err(message) = crate::meanings::check_default(&behaviours, target_source, &predicate) {
+            problem(&mut plan, at + 1, message);
+            continue;
+        }
         // A value links to a thing when it is one's id, or its name where this
         // predicate links things, or is new.
         let linked = if predicate.starts_with("onto:") {

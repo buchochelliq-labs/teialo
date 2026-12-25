@@ -82,6 +82,28 @@ async fn team_facts_on_a_column_come_with_its_model() {
     session.close().await.unwrap();
 }
 
+/// A per-account score and a measure of those who pay, both about "customers".
+#[tokio::test]
+async fn two_meanings_of_customer_are_told_apart() {
+    if !ods_available() {
+        return;
+    }
+    let fixture = Fixture::with_overlay("saas", Some(&repo_root().join("evals/overlays/saas-customer-meanings"))).unwrap();
+    let mut session = Session::start(&fixture).await.unwrap();
+    let ids = ["model.acme.customer_health_scores", "model.acme.rpt_board_metrics", "concept:customer"];
+    let (ok, context) = session.call("ontology_context", json!({ "ids": ids, "response_format": "concise" })).await.unwrap();
+    assert!(ok, "{context}");
+    let word = &context["meanings"][0];
+    assert_eq!((&word["use"], &word["why"]), (&json!("concept:paying_customer"), &json!("this team's choice")), "{context}");
+    assert_eq!(word["meanings"].as_array().unwrap().len(), 2, "{context}");
+    let mixed = context["mixed_meanings"].to_string();
+    assert!(
+        mixed.contains("customer_health_scores → concept:signed_up_customer") && mixed.contains("rpt_board_metrics → concept:paying_customer"),
+        "{context}"
+    );
+    session.close().await.unwrap();
+}
+
 fn data412_fixed() -> Fixture {
     Fixture::with_overlay("saas", Some(&repo_root().join("evals/overlays/saas-data412-fixed"))).unwrap()
 }

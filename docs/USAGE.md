@@ -184,6 +184,24 @@ could be read in more than one way, the command stops and asks for `--format`
 (`csv`, `tsv` or `pipe`). `--file -` reads
 standard input.
 
+## Words teams count differently
+
+If finance counts buyers as customers and support counts account holders, record
+both. Each meaning is a thing of its own, linked to the word:
+
+```sh
+teialo add concept:buyer "meaning of" concept:customer
+teialo meanings                                       # each word and what it can mean
+teialo meanings use concept:customer concept:buyer    # what it means to your team
+teialo meanings reset concept:customer                # back to the shared default
+```
+
+Your team's choice goes to `meanings.yaml` in your own pack; commit it. A team that
+has not chosen gets the default that the shared pack sets with
+`default_meaning`. With neither, agents ask which one you mean. Say what a table or
+measure counts with `counts`, and agents are warned before they mix two
+meanings in one answer.
+
 ## Facts read from code
 
 Much of what a team relies on is only in its code: that cancelled orders do not
@@ -247,6 +265,9 @@ layouts:
 
 A layout changes no fact and nothing an agent is told. When it leaves facts
 out, the page says how many.
+
+**Say what a word means.** A word with several meanings lists them on its page,
+with what counts each. *Use this one* chooses for your team.
 
 **Who can reach it.** The app listens on this machine only, and answers only
 requests with the key in the address it printed. The key is new each time.
