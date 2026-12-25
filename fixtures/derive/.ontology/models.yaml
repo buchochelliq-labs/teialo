@@ -1,0 +1,13 @@
+entities:
+  - id: model.sales.fct_orders
+    type: DataAsset
+    label: fct_orders
+  - id: model.sales.dim_customers
+    type: DataAsset
+    label: dim_customers
+  - id: model.sales.monthly_revenue
+    type: DataAsset
+    label: monthly_revenue
+  - id: main.sales.order_metrics
+    type: DataAsset
+    label: order_metrics

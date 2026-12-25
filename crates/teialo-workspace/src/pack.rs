@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use teialo_core::digest::hex_sha256;
 
 use crate::behaviours::Behaviour;
+use crate::evidence::Evidence;
 use crate::layouts::{self, Layout};
 use crate::workspace::WorkspaceError;
 use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
@@ -187,6 +188,9 @@ pub struct ClaimDef {
     pub proposal: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_at: Option<String>,
+    /// The lines of code it was read from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<Evidence>,
 }
 
 /// A pack directory exposed as a [`Source`].
@@ -339,6 +343,9 @@ impl PackSource {
             let claim = Claim { subject: c.subject, predicate: c.predicate, object: c.object, qualifiers: c.qualifiers, valid: c.valid };
             let mut r = record(claim, &anchor, c.authority, c.rationale)?;
             r.provenance.attributed_to = c.attributed_to;
+            if let Some(code) = c.evidence.first() {
+                r.provenance.locator = Some(format!("{file}#{anchor} (from {})", code.place()));
+            }
             out.push(r);
         }
         Ok(())

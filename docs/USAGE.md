@@ -32,7 +32,7 @@ Connect your coding agents in one step:
 teialo init --agents claude-code,copilot,generic   # also works after teialo init
 ```
 
-- **Claude Code:** `.mcp.json` with the `teialo` server, the `ontology-grounding` and `steno` skills in `.claude/skills/`, and
+- **Claude Code:** `.mcp.json` with the `teialo` server, the `ontology-grounding`, `derive-facts` and `steno` skills in `.claude/skills/`, and
   `CLAUDE.md` importing your digest.
 - **Copilot:** `.vscode/mcp.json`, the agent in `.github/agents/`, the skills
   in `.github/skills/`, and a pointer in `.github/copilot-instructions.md`.
@@ -63,7 +63,7 @@ Releases follow the buchochelliq-labs standard,
 `python3 .github/rab/scripts/release.py tag` on `main` starts the release.
 
 Agents can read (`ontology_status`, `ontology_overview`, `ontology_search`,
-`ontology_entity`, `ontology_context`) and propose (`ontology_propose`).
+`ontology_entity`, `ontology_context`, `ontology_evidence`) and propose (`ontology_propose`).
 `ontology_overview` shows what the graph contains (types, predicates, main
 concepts, standards, sources) for when a search finds nothing.
 `ontology_context` returns several entities and their relationships in one call,
@@ -99,6 +99,10 @@ teialo proposals list
 teialo proposals accept <digest>   # appends to .ontology/accepted.yaml; you commit it
 teialo proposals reject <digest>
 ```
+
+`--value "<text>"` accepts a corrected value. In `review`, `e` corrects one in
+your editor, `s` skips it, and `A` accepts together every one you have had on the
+screen and not skipped.
 
 On a terminal the commands draw tables, trees and colour with
 [rs-rich](https://github.com/buchochelliq-labs/rs-rich-cli), and `review` is a
@@ -179,6 +183,36 @@ A first row of `thing,says,value,kind` is taken as a heading. Where the first ro
 could be read in more than one way, the command stops and asks for `--format`
 (`csv`, `tsv` or `pipe`). `--file -` reads
 standard input.
+
+## Facts read from code
+
+Much of what a team relies on is only in its code: that cancelled orders do not
+count, what an active customer is. The skill `derive-facts` has your own agent
+read the SQL, dbt models and Unity Catalog definitions you name, and suggest such
+facts. Ask it, for example: “Derive facts from `models/marts`.” Teialo itself
+calls no model.
+
+- **Each suggestion shows its code.** The agent names the file and lines, and says
+  whether the code states the fact or it was worked out. Teialo refuses lines that
+  do not exist. When you review, the code is shown beside the fact.
+- **Nothing counts until you accept it.** You accept, correct, reject or skip each.
+  An accepted fact goes to `accepted.yaml` with your name, the file, the lines,
+  the commit and a fingerprint of the text, never the code itself.
+- **Reading again is quiet.** The same fact from the same code is not suggested
+  twice, also not after you rejected it. Rejections are kept on your machine
+  (`.teialo/`), so a colleague's agent may suggest the same.
+- **Changed code is noticed.** `teialo check` lists the accepted facts whose lines
+  changed, and exits with 1, so CI can run it (`teialo sync` first). Code that only
+  moved is found. If a fact still holds, `teialo check --confirm <id>` records
+  that, with `--lines 12-18` if it is on other lines now. The app's Review page
+  shows the same under “Look at these again”.
+- **Secrets stay out.** A fact that holds what looks like a password, token or key,
+  or a value the cited file gives to such a name, is refused, and so is one that
+  repeats an instruction to an assistant. This catches common forms, not all.
+
+Views and metric views that exist only in Unity Catalog are read from a local
+copy made with your own access: see
+[examples/unity-catalog](../examples/unity-catalog/README.md).
 
 ## The app
 

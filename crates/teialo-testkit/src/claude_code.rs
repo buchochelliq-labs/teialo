@@ -304,7 +304,7 @@ pub async fn run_episode(
                     Some(digest) => {
                         let workspace = fixture.workspace()?;
                         let mut store = workspace.open_store()?;
-                        teialo_workspace::proposals::accept(&workspace, &mut store, &digest, &by)?;
+                        teialo_workspace::proposals::accept(&workspace, &mut store, &digest, &by, None)?;
                         transcript.events.push(Event::HumanAction { action: "accept".into(), detail: json!({ "digest": digest, "by": by }) });
                         chat(format!("USER ACTION: accepted proposal {digest}"));
                         format!("I accepted proposal {digest} with the teialo CLI.")

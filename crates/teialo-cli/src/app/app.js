@@ -300,18 +300,84 @@ function addPage(about) {
 
 // ---- Review ----
 
+const CODE = {
+  moved: 'The code moved since; it says the same.', changed: 'The code changed since.', missing: 'The file is gone.',
+  no_copy: 'This machine has no copy of that definition.',
+};
+
+/** The lines a fact was read from, numbered as in the file. */
+function codeBox(c) {
+  return h('figure', { class: 'code' },
+    h('figcaption', {}, h('strong', {}, `${c.file}, ${c.lines.includes('-') ? 'lines' : 'line'} ${c.lines}`), ' ',
+      h('span', { class: c.basis === 'stated' ? 'chip good' : 'chip' }, c.basis === 'stated' ? 'Stated in the code' : 'Worked out: please check')),
+    c.text.length > 0 && h('pre', { tabindex: '0', 'aria-label': 'Code' }, c.text.map((line, i) => h('span', { class: 'line' }, h('span', { class: 'no', 'aria-hidden': 'true' }, String(c.first_line + i)), line + '\n'))),
+    CODE[c.state] && h('p', { class: c.state === 'moved' ? 'soft' : 'warn' }, CODE[c.state]));
+}
+
 async function review() {
-  const waiting = await api('proposals');
-  const decide = (p, accept) => act(async () => { await api('decide', { digest: p.digest, accept }); await refresh(accept ? 'Accepted. Commit the pack to share it.' : 'Rejected.'); });
-  return [head('Review', waiting.length ? 'Agents suggested these. Nothing counts as a fact until you accept it.' : 'Nothing is waiting. When an agent suggests a fact, it appears here.'),
-    ...waiting.map((p) => h('section', { class: 'panel' },
+  const [waiting, again] = await Promise.all([api('proposals'), api('cited')]);
+  const ticked = new Set();
+  const decide = (p, accept, value) => act(async () => {
+    await api('decide', { digest: p.digest, accept, value: value ? value() : undefined });
+    await refresh(accept ? 'Accepted. Commit the pack to share it.' : 'Rejected.');
+  });
+  const together = h('button', { class: 'main', disabled: true, onclick: act(async () => {
+    let done = 0;
+    try {
+      for (const digest of ticked) { await api('decide', { digest, accept: true }); done += 1; }
+    } catch (error) {
+      await refresh(`Accepted ${done}, then stopped: ${error.message}`, true);
+      return;
+    }
+    await refresh(`Accepted ${done}. Commit the pack to share them.`);
+  }) }, 'Accept the ticked ones');
+  const tick = (p) => h('label', { class: 'row' }, h('input', { type: 'checkbox', onchange: (e) => {
+    if (e.target.checked) ticked.add(p.digest); else ticked.delete(p.digest);
+    together.disabled = ticked.size === 0;
+    together.textContent = ticked.size ? `Accept the ${ticked.size} ticked` : 'Accept the ticked ones';
+  } }), 'I have checked this one');
+
+  const card = (p) => {
+    const lead = h('p', { class: 'lead' }, p.text);
+    const buttons = h('div', { class: 'row' });
+    const usual = () => buttons.replaceChildren(
+      h('button', { class: 'main', onclick: decide(p, true) }, 'Accept'),
+      ...(p.entity ? [] : [h('button', { onclick: correct }, 'Correct')]),
+      h('button', { onclick: decide(p, false) }, 'Reject'), ...(waiting.length > 1 ? [tick(p)] : []));
+    const correct = () => {
+      ticked.delete(p.digest);
+      together.disabled = ticked.size === 0;
+      const field = h('textarea', { rows: '2', 'aria-label': 'The corrected value', value: p.text });
+      lead.replaceChildren(field);
+      buttons.replaceChildren(h('button', { class: 'main', onclick: decide(p, true, () => field.value) }, 'Accept as corrected'),
+        h('button', { onclick: () => { lead.replaceChildren(p.text); usual(); } }, 'Cancel'));
+      field.focus();
+    };
+    usual();
+    return h('section', { class: 'panel' },
       h('p', { class: 'soft' }, thingLink(p.subject, p.label), ' · ' + p.predicate),
-      h('p', { class: 'lead' }, p.text),
+      lead,
       h('p', {}, h('strong', {}, 'Why: '), p.why),
+      p.code.map(codeBox),
       p.instructions && h('p', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.'),
       p.now.length > 0 && h('p', {}, h('strong', {}, 'The graph says now: '), p.now.join('; ')),
       p.warnings.map((w) => h('p', { class: 'warn' }, w)),
-      h('div', { class: 'row' }, h('button', { class: 'main', onclick: decide(p, true) }, 'Accept'), h('button', { onclick: decide(p, false) }, 'Reject'))))];
+      buttons);
+  };
+  // Those read from one file come together, in its order.
+  const groups = new Map();
+  for (const p of waiting) {
+    const file = p.code.length ? p.code[0].file : '';
+    groups.set(file, [...(groups.get(file) || []), p]);
+  }
+  return [head('Review', waiting.length ? 'Agents suggested these. Nothing counts as a fact until you accept it.' : 'Nothing is waiting. When an agent suggests a fact, it appears here.', waiting.length > 1 && together),
+    again.length > 0 && h('section', {}, h('h2', {}, 'Look at these again'),
+      h('p', { class: 'soft' }, 'The code behind these facts changed since someone confirmed them.'),
+      again.map((c) => ({ ...c, moved: c.code.filter((e) => e.state === 'changed') })).map((c) => ({ ...c, lines: h('input', { value: c.moved.length === 1 ? c.moved[0].lines : '', id: 'lines-' + c.id, inputmode: 'numeric' }) })).map((c) => h('div', { class: 'panel stack' }, h('p', { class: 'soft' }, thingLink(c.subject, c.label), ' · ' + c.predicate), h('p', { class: 'lead' }, c.text), c.code.map(codeBox),
+        c.id && c.code.every((e) => e.text.length > 0)
+          ? h('div', { class: 'row end-row' }, c.moved.length === 1 && h('div', { class: 'field lines' }, h('label', { for: 'lines-' + c.id }, 'Lines that say it now'), c.lines), h('button', { class: 'main', onclick: act(async () => { await api('confirm', { id: c.id, lines: c.moved.length === 1 ? c.lines.value : undefined }); await refresh('Confirmed. Commit the pack to share it.'); }) }, 'It still holds'), h('span', { class: 'soft' }, 'If not, change it in accepted.yaml.'))
+          : h('p', { class: 'soft' }, 'Change it in accepted.yaml, or have an agent read the code again.')))),
+    ...[...groups].flatMap(([file, some]) => [file && h('h2', {}, `Read from ${file}`), ...some.map(card)])];
 }
 
 // ---- Sources ----

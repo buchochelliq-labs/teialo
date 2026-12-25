@@ -66,7 +66,8 @@ cases.sync()          # asks Docket.fetch() again
 
 `status`, `overview`, `search`, `entity`, `context`, `path`, `view`, `value`,
 `values`, `neighbors`, `digest`, `wiki_pages`, and for proposals `propose`,
-`pending_proposals`, `accept_proposal` and `reject_proposal`. The requests and
+`pending_proposals`, `accept_proposal` and `reject_proposal`; for facts read from
+code `cited` and `confirm_cited`. The requests and
 answers are those of Teialo's MCP tools: keyword arguments in, dicts and lists
 out.
 

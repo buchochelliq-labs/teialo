@@ -186,7 +186,10 @@ MCP tools are read-only except `ontology_propose`, which stores a pending
 proposal in machine-local state (`.teialo/`). Acceptance (`teialo proposals accept`,
 or `a` in `teialo proposals review`) is a human CLI action. It appends a
 `reviewed` claim to the repository pack, with reviewer and proposal digest, for
-the person to commit. Results carry a
+the person to commit. A fact read from code cites its lines: the claim keeps the
+file, lines, commit and a fingerprint of the text (`evidence.rs`), and the code is
+read again whenever it is shown or checked. A proposal for the same fact from the
+same text returns the earlier one, whatever was decided. Results carry a
 notice that text is untrusted evidence. Graph walks are bounded and report
 `truncated`.
 

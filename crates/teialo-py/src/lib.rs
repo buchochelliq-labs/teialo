@@ -438,7 +438,7 @@ impl Graph {
     }
 
     /// Ask for a fact to be recorded. It is pending until a person accepts it.
-    #[pyo3(signature = (subject, predicate, *, rationale, value=None, entity=None, qualifiers=None, valid_from=None, valid_until=None))]
+    #[pyo3(signature = (subject, predicate, *, rationale, value=None, entity=None, qualifiers=None, valid_from=None, valid_until=None, evidence=None))]
     #[allow(clippy::too_many_arguments)]
     fn propose<'py>(
         &self,
@@ -451,6 +451,7 @@ impl Graph {
         qualifiers: Option<&Bound<'py, PyDict>>,
         valid_from: Option<String>,
         valid_until: Option<String>,
+        evidence: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let object = match (value, entity) {
             (Some(value), None) => serde_json::json!({ "literal": from_py(value)? }),
@@ -466,6 +467,7 @@ impl Graph {
             ("object", Some(object)),
             ("qualifiers", qualifiers.map(|q| from_py(q.as_any())).transpose()?),
             ("valid", (!valid.is_empty()).then_some(Value::Object(valid))),
+            ("evidence", evidence.map(from_py).transpose()?),
         ])?;
         answer(py, &self.ask(py, |graph| graph.propose(req))?)
     }
@@ -480,14 +482,29 @@ impl Graph {
             dict.set_item("request", answer(py, &proposal.request)?)?;
             dict.set_item("current", proposal.current)?;
             dict.set_item("warnings", proposal.warnings)?;
+            dict.set_item("code", answer(py, &proposal.code)?)?;
             list.append(dict)?;
         }
         Ok(list.into_any())
     }
 
-    /// Accept a proposal as `accepted_by`. Gives the file it was written to.
-    fn accept_proposal(&self, py: Python<'_>, digest: String, accepted_by: String) -> PyResult<String> {
-        self.ask(py, move |graph| graph.accept_proposal(&digest, &accepted_by))
+    /// Accept a proposal as `accepted_by`, with the `value` they corrected it
+    /// to, if any. Gives the file it was written to.
+    #[pyo3(signature = (digest, accepted_by, *, value=None))]
+    fn accept_proposal(&self, py: Python<'_>, digest: String, accepted_by: String, value: Option<String>) -> PyResult<String> {
+        self.ask(py, move |graph| graph.accept_corrected(&digest, &accepted_by, value.as_deref()))
+    }
+
+    /// The recorded facts that cite code, and what became of that code.
+    fn cited<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        answer(py, &self.ask(py, |graph| graph.cited())?)
+    }
+
+    /// `by` looked at the code of the fact `id` again, and it still holds.
+    /// `lines` says where the code is now, if not on the lines it was on.
+    #[pyo3(signature = (id, by, *, lines=None))]
+    fn confirm_cited(&self, py: Python<'_>, id: String, by: String, lines: Option<String>) -> PyResult<String> {
+        self.ask(py, move |graph| graph.confirm_cited(&id, &by, lines.as_deref()))
     }
 
     fn reject_proposal(&self, py: Python<'_>, digest: String) -> PyResult<()> {

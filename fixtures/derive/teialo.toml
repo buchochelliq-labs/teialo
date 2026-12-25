@@ -1,0 +1,20 @@
+# A small sales project whose code holds facts nobody wrote down, for the skill
+# `derive-facts`. expected.yaml lists them, and the traps. `catalog/` stands for
+# the copies examples/unity-catalog makes; the testkit puts it in place.
+
+[resolution]
+mode = "priority"
+priority = ["repo", "central"]
+
+[[source]]
+id = "central"
+layer = "central"
+kind = "git"
+url = "REPLACED_BY_TESTKIT"
+path = "packs/data-modelling"
+
+[[source]]
+id = "repo"
+layer = "repository"
+kind = "pack"
+path = ".ontology"

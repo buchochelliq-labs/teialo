@@ -23,15 +23,16 @@ async fn skills_and_agents_match_the_server() {
     session.close().await.unwrap();
 
     let skill = std::fs::read_to_string(repo_root().join("skills/ontology-grounding/SKILL.md")).unwrap();
+    let derive = std::fs::read_to_string(repo_root().join("skills/derive-facts/SKILL.md")).unwrap();
     let agent = std::fs::read_to_string(repo_root().join(".github/agents/ontology-modelling.agent.md")).unwrap();
     assert!(skill.starts_with("---\nname: ontology-grounding\n"), "skill front matter");
 
-    for (name, text) in [("SKILL.md", &skill), ("agent", &agent), ("server instructions", &instructions)] {
+    for (name, text) in [("SKILL.md", &skill), ("derive-facts", &derive), ("agent", &agent), ("server instructions", &instructions)] {
         let unknown: Vec<_> = mentioned_tools(text).difference(&tools).cloned().collect();
         assert!(unknown.is_empty(), "{name} mentions tools the server lacks: {unknown:?}");
     }
-    let undocumented: Vec<_> = tools.difference(&mentioned_tools(&skill)).cloned().collect();
-    assert!(undocumented.is_empty(), "SKILL.md does not cover: {undocumented:?}");
+    let undocumented: Vec<_> = tools.difference(&(&mentioned_tools(&skill) | &mentioned_tools(&derive))).cloned().collect();
+    assert!(undocumented.is_empty(), "the skills do not cover: {undocumented:?}");
 }
 
 /// OpenDataSuite's MCP tools at the pinned release (ODS ADR-0010, v0.0.2).

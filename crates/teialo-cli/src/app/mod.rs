@@ -22,10 +22,11 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value as Json_, json};
 use teialo_core::{ConflictStatus, Object, Provenance, Value, vocab};
+use teialo_store::Store;
 use teialo_workspace::behaviours::{Behaviours, Place, is_schema_entry};
 use teialo_workspace::graph::{GraphError, NewFact, SearchRequest, instruction_like};
 use teialo_workspace::layouts::{self, Layout};
-use teialo_workspace::{Graph, SyncOptions, add, compact};
+use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact};
 
 use crate::ui;
 
@@ -87,6 +88,8 @@ fn router(graph: Graph, by: String, key: String, port: u16) -> Router {
         .route("/layout", post(set_layout))
         .route("/proposals", get(proposals))
         .route("/decide", post(decide))
+        .route("/cited", get(cited))
+        .route("/confirm", post(confirm))
         .route("/sync", post(sync))
         .layer(middleware::from_fn_with_state(app.clone(), with_key));
     let file = |kind: &'static str, body: &'static str| get(move || async move { ([(header::CONTENT_TYPE, kind)], body) });
@@ -359,14 +362,17 @@ async fn set_layout(State(app): Shared, Json(change): Json<Arrange>) -> Response
     .await
 }
 
+/// What `id` is called.
+fn label(ws: &Workspace, store: &dyn Store, id: &str) -> Result<String, GraphError> {
+    let view = ws.resolver(None).resolve_entity(id, &store.records_about(id)?, &Default::default());
+    Ok(view.text(vocab::LABEL).map(str::to_string).unwrap_or_else(|| plain(id)))
+}
+
 async fn proposals(State(app): Shared) -> Response {
     answer(app, |app| {
         let pending = app.graph.pending_proposals()?;
         app.graph.read(|ws, store| {
-            let label = |id: &str| -> Result<String, GraphError> {
-                let view = ws.resolver(None).resolve_entity(id, &store.records_about(id)?, &Default::default());
-                Ok(view.text(vocab::LABEL).map(str::to_string).unwrap_or_else(|| plain(id)))
-            };
+            let label = |id: &str| label(ws, store, id);
             let mut out = Vec::new();
             for p in pending {
                 let text = match p.request.object.entity() {
@@ -376,7 +382,7 @@ async fn proposals(State(app): Shared) -> Response {
                 out.push(json!({
                     "digest": p.digest, "subject": p.request.subject, "label": label(&p.request.subject)?, "predicate": label(&p.request.predicate)?,
                     "instructions": instruction_like(&text) || instruction_like(&p.request.rationale),
-                    "text": text, "why": p.request.rationale, "now": p.current, "warnings": p.warnings,
+                    "text": text, "why": p.request.rationale, "now": p.current, "warnings": p.warnings, "code": p.code, "entity": p.request.object.entity(),
                 }));
             }
             Ok(json!(out))
@@ -389,15 +395,55 @@ async fn proposals(State(app): Shared) -> Response {
 struct Decision {
     digest: String,
     accept: bool,
+    /// The value the person corrected it to.
+    #[serde(default)]
+    value: Option<String>,
 }
 
 async fn decide(State(app): Shared, Json(decision): Json<Decision>) -> Response {
     answer(app, move |app| {
         if decision.accept {
-            app.graph.accept_proposal(&decision.digest, &app.by)?;
+            app.graph.accept_corrected(&decision.digest, &app.by, decision.value.as_deref())?;
         } else {
             app.graph.reject_proposal(&decision.digest)?;
         }
+        Ok(json!({}))
+    })
+    .await
+}
+
+/// The recorded facts whose code changed since a person confirmed them.
+async fn cited(State(app): Shared) -> Response {
+    answer(app, |app| {
+        let again: Vec<_> = app.graph.cited()?.into_iter().filter(|c| c.needs_a_look()).collect();
+        app.graph.read(|ws, store| {
+            let mut out = Vec::new();
+            for c in again {
+                let text = match c.object.entity() {
+                    Some(target) => label(ws, store, target)?,
+                    None => compact::object(&c.object),
+                };
+                out.push(json!({
+                    "id": c.id, "subject": c.subject, "label": label(ws, store, &c.subject)?, "predicate": label(ws, store, &c.predicate)?,
+                    "text": text, "code": c.code,
+                }));
+            }
+            Ok(json!(out))
+        })
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Confirmed {
+    id: String,
+    #[serde(default)]
+    lines: Option<String>,
+}
+
+async fn confirm(State(app): Shared, Json(confirmed): Json<Confirmed>) -> Response {
+    answer(app, move |app| {
+        app.graph.confirm_cited(&confirmed.id, &app.by, confirmed.lines.as_deref())?;
         Ok(json!({}))
     })
     .await

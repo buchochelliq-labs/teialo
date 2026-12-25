@@ -16,7 +16,7 @@ use rich::{Cell, ColumnOptions, Console, Justify, Overflow, Panel, Renderable, S
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Completeness, Neighborhood, SourceState};
 use teialo_workspace::compact;
-use teialo_workspace::graph::PlannedFact;
+use teialo_workspace::graph::{Basis, Cited, CodeState, Excerpt, PlannedFact};
 use teialo_workspace::proposals::ProposalRequest;
 
 /// The console for standard output, when a person is reading it.
@@ -335,12 +335,21 @@ pub struct Pending {
     /// What the ontology says now: one line per value or conflict candidate.
     pub current: Vec<String>,
     pub warnings: Vec<String>,
+    /// The code it was read from.
+    pub code: Vec<Excerpt>,
 }
 
 impl Pending {
     /// `concept:customer definition`, for a list of proposals.
     pub fn title(&self) -> String {
         format!("{} {}", safe(&self.request.subject), safe(compact::predicate(&self.request.predicate)))
+    }
+
+    /// The title and the start of the value, on one line: one thing can have
+    /// many rules.
+    pub fn summary(&self) -> String {
+        let value: String = compact::object(&self.request.object).chars().take(200).collect();
+        format!("{}: {}", self.title(), safe(&value).replace('\n', " "))
     }
 }
 
@@ -369,11 +378,64 @@ pub fn proposal(pending: &Pending) -> Table {
         row(if i == 0 { "Now" } else { "" }, text(current, ""));
     }
     row("Rationale", object(&Object::Literal(request.rationale.clone().into()), ""));
+    for code in &pending.code {
+        row("Code", excerpt(code));
+    }
     for warning in &pending.warnings {
         row("Warning", text(warning, "yellow"));
     }
     row("Digest", text(&pending.digest, "dim"));
     rows
+}
+
+/// `models/orders.sql:12-14`, how sure it is and what became of it.
+pub fn place(code: &Excerpt) -> String {
+    let basis = match code.basis {
+        Basis::Stated => "stated in the code",
+        Basis::WorkedOut => "worked out from the code",
+    };
+    let state = match code.state {
+        CodeState::Unchanged => "",
+        CodeState::Moved => " · moved since",
+        CodeState::Changed => " · CHANGED since",
+        CodeState::Missing => " · the file is GONE",
+        CodeState::NoCopy => " · this machine has no copy of that definition",
+    };
+    let commit = code.commit.as_deref().map(|c| format!(" · commit {}", c.get(..8).unwrap_or(c))).unwrap_or_default();
+    safe(&format!("{}:{} · {basis}{commit}{state}", code.file, code.lines))
+}
+
+/// Cited lines, numbered, below their place.
+fn excerpt(code: &Excerpt) -> Text {
+    let changed = matches!(code.state, CodeState::Changed | CodeState::Missing);
+    let mut parts = vec![text(&place(code), if changed { "yellow" } else { "" })];
+    for (at, line) in code.text.iter().enumerate() {
+        parts.push(text(&format!("\n{:>4}  ", code.first_line + at), "dim"));
+        parts.push(text(&line.replace('\t', "    "), "cyan"));
+    }
+    Text::assemble(parts, "").overflow(Overflow::Fold)
+}
+
+/// `teialo check`: the facts whose code is to be looked at again.
+pub fn cited(facts: &[&Cited]) -> Parts {
+    let mut parts = Parts::new();
+    for fact in facts {
+        let mut rows = Table::grid().padding(0, 2, 0, 0);
+        rows.add_column_with(Text::new(""), ColumnOptions::default().no_wrap(true));
+        rows.add_column_with(Text::new(""), ColumnOptions::default().overflow(Overflow::Fold));
+        let mut row = |name: &str, cell: Text| {
+            rows.add_row_cells(vec![Cell::from(text(name, "dim")), Cell::from(cell)]);
+        };
+        row("Entity", text(&fact.subject, "bold cyan"));
+        row("Fact", text(compact::predicate(&fact.predicate), "bold"));
+        row("Recorded", object(&fact.object, "green"));
+        for code in &fact.code {
+            row("Code now", excerpt(code));
+        }
+        row("Id", text(fact.id.as_deref().unwrap_or("-"), "dim"));
+        parts.push(Box::new(Panel::new(Box::new(rows)).box_set(ROUNDED).border_style("dim")));
+    }
+    parts
 }
 
 /// `teialo proposals list`.
@@ -409,6 +471,7 @@ mod tests {
             request: serde_json::from_value(request).unwrap(),
             current: vec!["one row per line [repo declared]".into()],
             warnings: vec![],
+            code: vec![],
         }
     }
 

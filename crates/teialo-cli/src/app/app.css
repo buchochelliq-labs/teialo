@@ -45,6 +45,12 @@ tbody th { font-weight: 400; }
 .card .value { font-size: 18px; font-weight: 600; }
 .list { list-style: none; } .list li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .panel { background: var(--pale); border-radius: 8px; padding: 20px; }
+.end-row { align-items: flex-end; } .field.lines { flex: 0 0 170px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.code { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.code figcaption { font-size: 14px; overflow-wrap: anywhere; }
+.code pre { margin: 0; padding: 12px 0; overflow-x: auto; background: var(--page); border: 1px solid var(--line); border-radius: 6px; font: 14px/1.6 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; tab-size: 4; }
+.code .line { display: block; padding-right: 14px; } .code .no { display: inline-block; width: 4ch; margin-right: 14px; text-align: right; color: var(--soft); user-select: none; }
 .chip { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--field); }
 .chip.good { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .chip.bad { border-color: var(--warn); color: var(--warn); }

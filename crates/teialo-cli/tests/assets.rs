@@ -13,6 +13,7 @@ fn embedded_assets_match_their_sources() {
     }
     for (copy, source) in [
         ("assets/skills/ontology-grounding/SKILL.md", "skills/ontology-grounding/SKILL.md"),
+        ("assets/skills/derive-facts/SKILL.md", "skills/derive-facts/SKILL.md"),
         ("assets/skills/steno/SKILL.md", "skills/steno/SKILL.md"),
         ("assets/agents/ontology-modelling.agent.md", ".github/agents/ontology-modelling.agent.md"),
     ] {

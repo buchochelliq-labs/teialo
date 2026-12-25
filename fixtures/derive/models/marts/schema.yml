@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: fct_orders
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: net_revenue
+        description: In pounds, without VAT.
+  - name: dim_customers
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]

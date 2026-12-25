@@ -65,9 +65,10 @@ async fn team_facts_on_a_column_come_with_its_model() {
         qualifiers: Default::default(),
         valid: Default::default(),
         rationale: "Stated by the model's owner.".into(),
+        evidence: Vec::new(),
     };
     let digest = prepare(&workspace, &store, request, None).unwrap().digest;
-    accept(&workspace, &mut store, &digest, "owner").unwrap();
+    accept(&workspace, &mut store, &digest, "owner", None).unwrap();
     drop(store);
 
     let mut session = Session::start(&fixture).await.unwrap();
