@@ -114,7 +114,7 @@ pub fn short_sources(value: &Value) -> String {
     format!("[{} {}{more}]", first.source_id, snake(&first.authority))
 }
 
-fn qualifiers(value: &Value) -> String {
+pub(crate) fn qualifiers(value: &Value) -> String {
     if value.qualifiers.is_empty() {
         return String::new();
     }

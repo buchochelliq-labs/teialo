@@ -1,6 +1,7 @@
 //! An ontology workspace: the `teialo.toml` in a repository, the sources it
 //! configures, the local store they sync into, and the proposal review flow.
 
+pub mod add;
 pub mod behaviours;
 pub mod command;
 pub mod compact;
@@ -10,6 +11,7 @@ pub mod git;
 pub mod graph;
 pub mod issues;
 pub mod kinds;
+pub mod layouts;
 pub mod local;
 pub mod lock;
 pub mod pack;

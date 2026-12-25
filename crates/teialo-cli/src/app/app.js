@@ -1,0 +1,369 @@
+'use strict';
+// The page asks the server what there is and builds itself from the answer.
+// Text from the graph is only ever set as text, never as markup.
+
+const REST = '*';
+const SHOWN = 50;
+const $ = (id) => document.getElementById(id);
+
+// The key arrives in the address and is then kept for this tab only.
+const given = new URLSearchParams(location.hash.slice(1)).get('key');
+if (given) {
+  sessionStorage.setItem('key', given);
+  history.replaceState(null, '', location.pathname + '#/');
+}
+
+let home = null;
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch('api/' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'x-teialo-key': sessionStorage.getItem('key') || '', 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Teialo has stopped. Run “teialo app” again and open the new address.');
+  }
+  const answer = await response.json().catch(() => ({ error: 'Teialo could not read that request.' }));
+  if (!response.ok) throw new Error(answer.error);
+  return answer;
+}
+
+/** An element: h('p', { class: 'soft' }, 'text', child). Nothing is parsed as HTML. */
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name.startsWith('on')) el.addEventListener(name.slice(2), value);
+    else if (name === 'value') el.value = value;
+    else if (name === 'checked') el.checked = value;
+    else el.setAttribute(name, value === true ? '' : value);
+  }
+  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false && c !== ''));
+  return el;
+}
+
+function say(text, bad) {
+  $('say').textContent = text || '';
+  $('say').className = bad ? 'bad' : '';
+}
+
+/** A button's work: one press at a time, and what went wrong is said. */
+const act = (work) => async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await work();
+  } catch (error) {
+    say(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+let names = 0;
+function field(label, input, wide) {
+  input.id = 'f' + ++names;
+  return h('div', { class: wide ? 'field two' : 'field' }, h('label', { for: input.id }, label), input);
+}
+
+const thingLink = (id, text) => h('a', { href: '#/thing/' + encodeURIComponent(id) }, text);
+const plural = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many || one + 's');
+const typeLabel = (id) => (home.types.find((t) => t.id === id) || { label: id }).label;
+const predicateLabel = (id) => (home.predicates.find((p) => p.id === id) || { label: id }).label;
+const head = (title, lead, ...right) => h('div', { class: 'head' }, h('div', {}, h('h1', {}, title), lead && h('p', { class: 'soft' }, lead)), h('div', { class: 'row' }, right));
+const start = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// ---- Explore ----
+
+/** A long list shows its start and offers the rest. */
+function some(items, make, wrap) {
+  const body = wrap(items.slice(0, SHOWN).map(make));
+  if (items.length <= SHOWN) return body;
+  const more = h('button', { onclick: () => { const all = wrap(items.map(make)); body.replaceWith(all); more.remove(); } }, 'Show all ' + items.length.toLocaleString());
+  return [body, h('div', {}, more)];
+}
+
+function explore() {
+  const results = h('div', { class: 'groups' });
+  const byKind = () => home.types.map((t) => [t.label, home.things.filter((x) => (t.id ? x.types.includes(t.id) : !x.types.length))]);
+  const row = (x) => h('tr', {}, h('th', { scope: 'row', class: 'what' }, thingLink(x.id, x.label)), h('td', {}, x.about || h('span', { class: 'soft' }, x.id)), h('td', { class: 'end' }, x.disputed && h('span', { class: 'chip bad' }, 'Disagreement')));
+  const show = (groups) => results.replaceChildren(...groups.filter(([, things]) => things.length).map(([title, things]) => h('section', {}, h('h2', {}, `${title} (${things.length.toLocaleString()})`), some(things, row, (rows) => h('div', { class: 'wide' }, h('table', {}, h('tbody', {}, rows)))))));
+  let asked = 0;
+  const search = h('input', { type: 'search', placeholder: 'A name, or a word from a definition', oninput: async () => {
+    const q = search.value.trim(), turn = ++asked;
+    if (!q) return show(byKind());
+    try {
+      const ids = await api('search?q=' + encodeURIComponent(q));
+      if (turn !== asked) return;
+      const found = ids.map((id) => home.things.find((x) => x.id === id)).filter(Boolean);
+      show([['Found', found]]);
+      if (!found.length) results.replaceChildren(h('p', {}, 'Nothing matches. Try another word.'));
+    } catch (error) { say(error.message, true); }
+  } });
+  results.style.cssText = 'display:flex;flex-direction:column;gap:32px';
+  if (home.things.length) show(byKind());
+  else results.replaceChildren(h('p', {}, 'There is nothing here yet. ', h('a', { href: '#/add' }, 'Add your first facts'), ', or sync your sources.'));
+  return [head('Explore', plural(home.things.length, 'thing') + ' of ' + plural(home.types.length, 'kind')), field('Search', search), results];
+}
+
+// ---- One thing ----
+
+const standard = () => ({ sections: [{ title: 'Facts', show: [REST], as: 'table' }], sources: true, authority: true });
+const STATES = { disputed: ['Disagreement', 'bad'], chosen: ['Used: its source has priority', ''], not_chosen: ['Not used', 'bad'], proposed: ['Waiting for review', ''] };
+const SURE = { reviewed: 'Reviewed', declared: 'Declared', observed: 'Observed', inferred: 'A guess', proposed: 'Proposed' };
+
+/** The strongest source's word for how sure a fact is. */
+function sure(fact) {
+  const best = ['reviewed', 'declared', 'observed', 'inferred', 'proposed'].find((a) => fact.sources.some((s) => s.authority === a));
+  return h('span', { class: best === 'reviewed' || best === 'declared' ? 'chip good' : 'chip' }, SURE[best] || best);
+}
+
+const said = (fact) => h('span', { title: fact.sources.map((s) => s.at).filter(Boolean).join('\n') }, [...new Set(fact.sources.map((s) => (s.by ? `${s.by} (${s.source})` : s.source)))].join(', '));
+
+function value(fact) {
+  const more = Object.entries({ ...fact.qualifiers, ...fact.valid }).map(([k, v]) => k.replaceAll('_', ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))).join(', ');
+  return [fact.entity ? thingLink(fact.entity, fact.text) : fact.text, more && h('span', { class: 'soft' }, ` (${more})`), fact.instructions && h('div', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.')];
+}
+
+const state = (fact) => STATES[fact.state] && h('span', { class: 'chip ' + STATES[fact.state][1] }, STATES[fact.state][0]);
+
+async function thingPage(id) {
+  const x = await api('thing?id=' + encodeURIComponent(id));
+  const kind = x.types[0] || '';
+  const saved = home.layouts[kind];
+  let layout = saved || standard();
+  let editing = false;
+
+  // The name, kinds and other names are in the heading; a disputed one is a fact to settle.
+  const heading = (p) => ['onto:label', 'onto:type'].includes(p.predicate) && p.facts.every((f) => f.state === 'agreed');
+  const get = (predicate) => x.properties.find((p) => p.predicate === predicate);
+  const definition = get('onto:definition');
+  const lead = definition && definition.facts.length === 1 && definition.facts[0].state === 'agreed' ? definition.facts[0] : null;
+  const facts = x.properties.filter((p) => !heading(p) && !(lead && p === definition)).flatMap((p) => p.facts.map((f) => ({ ...f, predicate: p.predicate, label: start(p.label) })));
+
+  const undo = (f, predicate) => f.removable && h('button', { class: 'small', 'aria-label': 'Remove: ' + f.text, onclick: act(async () => {
+    if (!confirm(`Remove “${f.text}”?`)) return;
+    await api('remove', { subject: x.id, predicate, object: f.object });
+    await refresh('Removed.');
+  }) }, 'Remove');
+
+  const draw = {
+    table: (rows, l) => some(rows, (f) => h('tr', {}, h('th', { scope: 'row', class: 'what' }, f.label), h('td', {}, value(f), ' ', state(f)), l.sources && h('td', {}, said(f)), l.authority && h('td', {}, sure(f)), h('td', { class: 'end' }, undo(f, f.predicate))),
+      (body) => h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'What it says'), h('th', { scope: 'col' }, 'Value'), l.sources && h('th', { scope: 'col' }, 'Who says so'), l.authority && h('th', { scope: 'col' }, 'How sure'), h('td', {}))), h('tbody', {}, body)))),
+    cards: (rows, l) => some(rows, (f) => h('div', { class: 'card' }, h('span', { class: 'soft' }, f.label), h('span', { class: 'value' }, value(f)), state(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate)), (cards) => h('div', { class: 'cards' }, cards)),
+    list: (rows, l) => some(rows, (f) => h('li', { class: 'row' }, h('span', { class: 'soft' }, f.label), h('span', {}, value(f)), state(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate)), (items) => h('ul', { class: 'list' }, items)),
+  };
+
+  const body = h('div', {});
+  body.style.cssText = 'display:flex;flex-direction:column;gap:32px';
+  const editor = h('div', {});
+
+  function drawBody() {
+    const named = new Set(layout.sections.flatMap((s) => s.show));
+    const sections = layout.sections.map((s) => [s, facts.filter((f) => s.show.includes(f.predicate) || (s.show.includes(REST) && !named.has(f.predicate)))]);
+    const left = named.has(REST) ? 0 : facts.filter((f) => !named.has(f.predicate)).length;
+    body.replaceChildren(
+      ...sections.filter(([, rows]) => rows.length || editing).map(([s, rows]) => h('section', {}, h('h2', {}, s.title || 'Untitled'), rows.length ? draw[s.as || 'table'](rows, layout) : h('p', { class: 'soft' }, 'Nothing to show here for this one.'))),
+      ...(left ? [h('div', { class: 'row' }, plural(left, 'more fact is', 'more facts are') + ' not in this layout.', h('button', { onclick: () => { layout = { ...layout, sections: [...layout.sections, { title: 'Everything else', show: [REST], as: 'table' }] }; drawAll(); } }, 'Show ' + (left === 1 ? 'it' : 'them')))] : []),
+      ...(!facts.length && !lead ? [h('p', {}, 'Nothing is said about this yet.')] : []),
+      ...(x.links.length ? [h('section', {}, h('h2', {}, 'What links here'), some(x.links, (e) => h('li', {}, thingLink(e.id, e.label), h('span', { class: 'soft' }, ' ' + e.predicate + ' this')), (items) => h('ul', { class: 'list' }, items)))] : []),
+    );
+  }
+
+  function drawEditor() {
+    if (!editing) return editor.replaceChildren();
+    // What is said about this kind of thing, and anything the layout already names.
+    const known = [...new Set([...(home.types.find((t) => t.id === kind) || { predicates: [] }).predicates, ...facts.map((f) => f.predicate), ...layout.sections.flatMap((s) => s.show)])].filter((p) => p !== REST).sort((a, b) => predicateLabel(a).localeCompare(predicateLabel(b)));
+    const change = (i, part) => { layout = { ...layout, sections: layout.sections.map((s, k) => (k === i ? { ...s, ...part } : s)) }; };
+    const move = (i, by) => { const s = [...layout.sections]; [s[i], s[i + by]] = [s[i + by], s[i]]; layout = { ...layout, sections: s }; drawAll(); };
+    const tick = (label, on, set) => h('label', {}, h('input', { type: 'checkbox', checked: on, onchange: (e) => { set(e.target.checked); drawBody(); } }), label);
+    editor.replaceChildren(h('section', { class: 'panel' },
+      h('h2', {}, 'Arrange this page'),
+      h('p', { class: 'soft' }, `This arranges every ${kind ? typeLabel(kind) : 'untyped'} page for your team. The facts, and what agents are told, stay the same.`),
+      layout.sections.map((s, i) => h('div', { class: 'part' },
+        h('div', { class: 'row' },
+          field('Section title', h('input', { value: s.title, oninput: (e) => { change(i, { title: e.target.value }); drawBody(); } }), true),
+          field('Show as', h('select', { value: s.as || 'table', onchange: (e) => { change(i, { as: e.target.value }); drawBody(); } }, h('option', { value: 'table', selected: (s.as || 'table') === 'table' }, 'Table'), h('option', { value: 'cards', selected: s.as === 'cards' }, 'Cards'), h('option', { value: 'list', selected: s.as === 'list' }, 'Short list'))),
+          h('button', { disabled: i === 0, onclick: () => move(i, -1) }, 'Up'), h('button', { disabled: i === layout.sections.length - 1, onclick: () => move(i, 1) }, 'Down'),
+          h('button', { onclick: () => { layout = { ...layout, sections: layout.sections.filter((_, k) => k !== i) }; drawAll(); } }, 'Remove')),
+        h('fieldset', { class: 'pick' }, h('legend', {}, 'Facts to show'), [...known, REST].map((p) => tick(p === REST ? 'Everything else' : start(predicateLabel(p)), s.show.includes(p), (on) => change(i, { show: on ? [...layout.sections[i].show, p] : layout.sections[i].show.filter((y) => y !== p) })))))),
+      h('fieldset', { class: 'pick part' }, h('legend', {}, 'On each fact'), tick('Who says so', layout.sources, (on) => { layout = { ...layout, sources: on }; }), tick('How sure it is', layout.authority, (on) => { layout = { ...layout, authority: on }; })),
+      h('div', { class: 'row' },
+        h('button', { class: 'main', onclick: act(async () => { await api('layout', { type: kind, layout: { type: kind, sections: layout.sections, sources: layout.sources, authority: layout.authority } }); await refresh('Saved for your team. Commit the pack to share it.'); }) }, 'Save layout'),
+        h('button', { onclick: () => { layout = { ...layout, sections: [...layout.sections, { title: 'New section', show: [], as: 'cards' }] }; drawAll(); } }, 'Add a section'),
+        saved && h('button', { onclick: act(async () => { await api('layout', { type: kind, layout: null }); await refresh('Back to the standard page.'); }) }, 'Use the standard page'),
+        h('button', { onclick: () => { layout = saved || standard(); editing = false; drawAll(); } }, 'Cancel'))));
+  }
+
+  // A layout read from the pack leaves out what is as usual.
+  layout = { ...layout, sources: layout.sources !== false, authority: layout.authority !== false };
+  const drawAll = () => { drawEditor(); drawBody(); };
+  drawAll();
+  return [
+    head(x.label, [x.types.map(typeLabel).join(', '), x.id].filter(Boolean).join(' · '),
+      home.writes_to && h('a', { href: '#/add/' + encodeURIComponent(x.id) }, 'Add facts about this'),
+      home.writes_to && kind && h('button', { onclick: () => { editing = !editing; drawAll(); } }, 'Arrange this page')),
+    lead && h('div', { class: 'row' }, h('p', { class: 'lead' }, value(lead)), layout.sources && h('span', { class: 'soft' }, said(lead)), layout.authority && sure(lead), undo(lead, 'onto:definition')),
+    editor, body,
+  ];
+}
+
+// ---- Add facts ----
+
+function addPage(about) {
+  if (!home.writes_to) return [head('Add facts'), h('p', {}, 'This workspace has no pack of its own to add facts to. Add a [[source]] with kind = "pack" to teialo.toml.')];
+  const options = (id, list) => h('datalist', { id }, [...new Set(list)].map((v) => h('option', { value: v })));
+  const rows = h('div', {});
+  const save = h('button', { class: 'main' }, 'Save');
+  const summary = h('span', { class: 'soft', role: 'status' });
+  let lines = [], turn = 0, timer;
+
+  const filled = () => lines.filter((l) => l.inputs.some((i) => i.value.trim()));
+  const read = (l) => { const [thing, kind, says, value] = l.inputs.map((i) => i.value.trim()); return { thing, says, value, ...(kind && { kind }) }; };
+
+  function add(v = {}) {
+    const make = (list, hint, text) => h('input', { list, placeholder: hint, value: text || '', autocomplete: 'off', oninput: later });
+    const line = { inputs: [make('things', 'Refund policy', v.thing), make('kinds', 'Policy', v.kind), make('says', 'Applies to', v.says), make('things', 'Orders under 30 days old', v.value)], notes: h('div', {}) };
+    line.el = h('div', { class: 'fact' }, h('div', { class: 'row' }, field('Thing', line.inputs[0], true), field('Kind of thing', line.inputs[1]), field('What it says', line.inputs[2]), field('Value', line.inputs[3], true),
+      h('button', { 'aria-label': 'Remove this row', onclick: () => { lines = lines.filter((l) => l !== line); line.el.remove(); if (!lines.length) add(); later(); } }, 'Remove')), line.notes);
+    lines.push(line);
+    rows.append(line.el);
+    return line;
+  }
+
+  function later() { clearTimeout(timer); timer = setTimeout(check, 250); save.disabled = true; }
+
+  /** What saving would do, said under each row. The server decides; nothing is written. */
+  async function check() {
+    const now = ++turn, asked = filled();
+    let plan;
+    try { plan = asked.length ? await api('plan', asked.map(read)) : { facts: [], problems: [] }; } catch (error) { if (now === turn) say(error.message, true); return; }
+    if (now !== turn) return;
+    for (const l of lines) l.notes.replaceChildren();
+    for (const p of plan.problems) asked[p.row - 1].notes.append(h('p', { class: 'warn' }, 'This row ' + p.message + '.'));
+    const told = new Set();
+    for (const f of plan.facts) {
+      const first = (id) => !told.has(id) && told.add(id);
+      const made = [f.new_thing && first(f.thing) && `a new ${f.kind_label || 'thing'}`, f.new_kind && first(f.kind) && `a new kind of thing, “${f.kind_label}”`, f.new_predicate && first(f.predicate) && `a new kind of fact, “${f.predicate_label}”`].filter(Boolean);
+      const link = f.object.entity && `Links to ${(home.things.find((x) => x.id === f.object.entity) || { label: f.object.entity }).label}.`;
+      asked[f.row - 1].notes.append(...[
+        f.already_said && h('p', { class: 'soft' }, 'Already recorded, so it won’t be added again.'),
+        !f.already_said && (made.length || link) && h('p', { class: 'soft' }, [made.length && `This makes ${made.join(', and ')}.`, link].filter(Boolean).join(' ')),
+        f.similar.length && h('p', { class: 'soft row' }, 'Did you mean one of these?', f.similar.map((s) => h('button', { class: 'small', onclick: () => { asked[f.row - 1].inputs[2].value = s.id; later(); } }, predicateLabel(s.id)))),
+        !f.already_said && f.disagrees_with.length && h('p', { class: 'warn' }, `The graph already says: ${f.disagrees_with.join('; ')}. Both will be kept, and shown as a disagreement.`),
+      ].filter(Boolean));
+    }
+    const fresh = plan.facts.filter((f) => !f.already_said).length;
+    save.disabled = !fresh || plan.problems.length > 0;
+    save.textContent = fresh > 1 ? `Save ${fresh.toLocaleString()} facts` : 'Save fact';
+    summary.textContent = plan.problems.length ? plural(plan.problems.length, 'row needs', 'rows need') + ' fixing first.' : '';
+  }
+
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      const done = await api('add', filled().map(read));
+      await load();
+      next = `${plural(done.added, 'fact')} added to ${home.writes_to.dir}/added.yaml. Commit it to share with your team.`;
+      location.hash = '#/thing/' + encodeURIComponent(done.first);
+    } catch (error) { say(error.message, true); save.disabled = false; }
+  };
+
+  const paste = h('textarea', { rows: 5, placeholder: 'Refund policy | Applies to | Orders under 30 days old | Policy' });
+  const turnIn = h('button', { onclick: () => {
+    const bad = [], good = [];
+    for (const text of paste.value.split('\n').filter((t) => t.trim())) {
+      const cells = text.split(text.includes('\t') ? '\t' : '|').map((c) => c.trim());
+      if (cells.length === 3 || cells.length === 4) good.push(cells); else bad.push(text);
+    }
+    for (const l of lines.filter((l) => !l.inputs.some((i) => i.value.trim()))) l.el.remove();
+    lines = filled();
+    for (const [thing, says, value, kind] of good) add({ thing, says, value, kind });
+    if (!lines.length) add();
+    paste.value = bad.join('\n');
+    say(plural(good.length, 'row') + ' added below. ' + (bad.length ? plural(bad.length, 'line needs', 'lines need') + ' three or four columns.' : 'Check them, then save.'), bad.length > 0);
+    check();
+  } }, 'Turn into rows');
+
+  add(about ? { thing: about } : {});
+  check();
+  return [
+    head('Add facts', 'As many as you like, about anything. Use a new kind of thing or a new kind of fact whenever you need one.'),
+    options('things', home.things.map((x) => x.label)), options('kinds', [...home.types.filter((t) => t.id).map((t) => t.label), ...home.all_types]), options('says', ['Definition', 'Also called', ...home.predicates.map((p) => start(p.label))]),
+    h('section', { class: 'panel' }, field('Paste many at once', paste), h('p', { class: 'soft' }, 'Copy rows from a spreadsheet, or write one fact a line: thing | what it says | value | kind of thing. The kind is optional.'), h('div', {}, turnIn)),
+    h('section', {}, rows, h('div', { class: 'row' }, h('button', { onclick: () => { const last = filled().at(-1); add({ thing: last && last.inputs[0].value }).inputs[2].focus(); } }, 'Add a row'), save, summary)),
+  ];
+}
+
+// ---- Review ----
+
+async function review() {
+  const waiting = await api('proposals');
+  const decide = (p, accept) => act(async () => { await api('decide', { digest: p.digest, accept }); await refresh(accept ? 'Accepted. Commit the pack to share it.' : 'Rejected.'); });
+  return [head('Review', waiting.length ? 'Agents suggested these. Nothing counts as a fact until you accept it.' : 'Nothing is waiting. When an agent suggests a fact, it appears here.'),
+    ...waiting.map((p) => h('section', { class: 'panel' },
+      h('p', { class: 'soft' }, thingLink(p.subject, p.label), ' · ' + p.predicate),
+      h('p', { class: 'lead' }, p.text),
+      h('p', {}, h('strong', {}, 'Why: '), p.why),
+      p.instructions && h('p', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.'),
+      p.now.length > 0 && h('p', {}, h('strong', {}, 'The graph says now: '), p.now.join('; ')),
+      p.warnings.map((w) => h('p', { class: 'warn' }, w)),
+      h('div', { class: 'row' }, h('button', { class: 'main', onclick: decide(p, true) }, 'Accept'), h('button', { onclick: decide(p, false) }, 'Reject'))))];
+}
+
+// ---- Sources ----
+
+function sources() {
+  const s = home.status, rank = (id) => s.priority.indexOf(id);
+  const run = h('button', { class: 'main', onclick: act(async () => {
+    say('Syncing…');
+    const reports = await api('sync', {}), failed = reports.filter((r) => r.outcome === 'failed');
+    await refresh(failed.length ? failed.map((r) => `${r.source_id}: ${r.error}. Its last good facts are kept.`).join(' ') : 'Every source is up to date.', failed.length > 0);
+  }) }, 'Sync now');
+  const where = { central: 'Shared by the organisation', repository: 'This repository', local: 'This machine' };
+  return [head('Sources', 'Where the facts come from. Synced facts stay on this machine.', run),
+    h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Source', 'Lives in', 'Facts', 'Last synced', 'In a disagreement'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, s.sources.map((x) => h('tr', {}, h('th', { scope: 'row' }, x.source_id), h('td', {}, where[x.layer] || x.layer), h('td', {}, x.record_count.toLocaleString()), h('td', {}, new Date(x.synced_at).toLocaleString()), h('td', {}, rank(x.source_id) < 0 ? 'No priority' : 'Priority ' + (rank(x.source_id) + 1))))))),
+    s.disabled.length > 0 && h('p', { class: 'soft' }, 'Turned off on this machine: ' + s.disabled.join(', '))];
+}
+
+// ---- The frame ----
+
+async function load() {
+  home = await api('home');
+  $('team').textContent = home.team;
+  $('who').textContent = 'You are ' + home.by;
+  document.title = 'Teialo: ' + home.team;
+}
+
+/** What to say once the next page is open. */
+let next = '';
+let drawing = 0;
+async function show() {
+  const turn = ++drawing;
+  const [page, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
+  const arg = decodeURIComponent(rest.join('/'));
+  const at = { thing: '', '': '', add: 'add', review: 'review', sources: 'sources' }[page] ?? '';
+  $('nav').replaceChildren(...[['', 'Explore'], ['add', 'Add facts'], ['review', 'Review'], ['sources', 'Sources']].map(([to, label]) => h('a', { href: '#/' + to, 'aria-current': to === at && 'page' }, label, to === 'review' && home.pending > 0 && h('span', {}, String(home.pending)))));
+  const made = page === 'thing' ? await thingPage(arg) : page === 'add' ? addPage(arg) : page === 'review' ? await review() : page === 'sources' ? sources() : explore();
+  if (turn === drawing) $('main').replaceChildren(...made.flat().filter(Boolean));
+}
+
+/** After a change: read everything again, and say what happened. */
+async function refresh(text, bad) {
+  await load();
+  await show();
+  say(text, bad);
+}
+
+addEventListener('hashchange', () => {
+  if (location.hash === '#main') return;
+  say(next);
+  next = '';
+  scrollTo(0, 0);
+  show().then(() => $('main').focus({ preventScroll: true })).catch((error) => say(error.message, true));
+});
+load().then(show).catch((error) => say(error.message, true));

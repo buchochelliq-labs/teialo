@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod agents;
+mod app;
 mod review;
 mod ui;
 
@@ -114,6 +115,19 @@ enum Command {
     Wiki {
         #[command(subcommand)]
         action: WikiAction,
+    },
+    /// Open the graph in your browser: look things up, add facts, review
+    /// proposals and arrange your team's pages. Only this machine can reach it.
+    App {
+        /// Port to listen on; by default any free one.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Your name, recorded with what you add and accept (defaults to git user.name).
+        #[arg(long)]
+        by: Option<String>,
+        /// Open the browser too. By default the address is only printed.
+        #[arg(long)]
+        open: bool,
     },
     /// Serve the MCP server over stdio.
     Mcp,
@@ -318,6 +332,10 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         ui::warning(".teialo/ is not git-ignored. It holds facts synced with your own access; add `.teialo/` to .gitignore so they are never committed.");
     }
     let graph = Graph::open(workspace)?;
+    if let Command::App { port, by, open } = cli.command {
+        app::serve(graph, reviewer(by)?, port, open).await?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let workspace = graph.workspace();
     match cli.command {
         Command::Sync { locked, only } => {
@@ -488,7 +506,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Command::Init { .. } | Command::Mcp => unreachable!("handled above"),
+        Command::Init { .. } | Command::App { .. } | Command::Mcp => unreachable!("handled above"),
     }
     Ok(ExitCode::SUCCESS)
 }

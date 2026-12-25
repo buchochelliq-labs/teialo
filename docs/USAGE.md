@@ -152,6 +152,45 @@ of date. Every page is marked as generated: a later build replaces or removes
 only its own pages, and a `wiki` source never reads them back. To change a
 fact, edit the source it cites.
 
+## The app
+
+```sh
+teialo app            # prints an address to open in your browser
+teialo app --open     # opens it for you
+```
+
+In the app a person can look things up, add facts, review what agents
+proposed, sync the sources, and arrange their team's pages.
+
+**Add facts.** A fact is a thing, what it says, and a value, such as
+`Refund policy | Applies to | Orders under 30 days old`. Type them, or paste
+many at once from a spreadsheet. A kind of thing or a kind of fact that the
+packs do not have is made when the facts are saved. Before you save, each row
+shows what it would make, what it links to and what it disagrees with; if one
+row is wrong, none are saved. Facts go to `added.yaml` in your own pack, with
+your name. You commit that file.
+
+**Arrange a page.** Each kind of thing has a page. A team chooses its sections,
+the facts in each, whether they show as a table, cards or a short list, and
+whether to show who says so and how sure it is. This is kept in `layouts.yaml`
+in your own pack:
+
+```yaml
+layouts:
+  - type: Dashboard
+    sections:
+      - { title: Read this first, show: [known_problem], as: cards }
+      - { title: Facts, show: ["*"] }   # "*" is everything no other section shows
+```
+
+A layout changes no fact and nothing an agent is told. When it leaves facts
+out, the page says how many.
+
+**Who can reach it.** The app listens on this machine only, and answers only
+requests with the key in the address it printed. The key is new each time.
+`--open` passes the address to your browser as a command, which other people
+logged in to the same machine may be able to see; without it, the address is only printed.
+
 ## Layout
 
 | Path | What |
