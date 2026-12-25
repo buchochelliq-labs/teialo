@@ -20,6 +20,9 @@
 //! behaviours:   # what types are for: see `behaviours`
 //!   - section: Concepts
 //!     types: [BusinessConcept]
+//! layouts:      # how the team's own pages are arranged, never facts: see `layouts`
+//!   - type: BusinessConcept
+//!     sections: [{ title: Facts, show: ["*"] }]
 //! claims:   # raw escape hatch, also used for accepted proposals
 //!   - subject: concept:order
 //!     predicate: grain
@@ -36,6 +39,8 @@ use serde::{Deserialize, Serialize};
 use teialo_core::digest::hex_sha256;
 
 use crate::behaviours::Behaviour;
+use crate::layouts::Layout;
+use crate::workspace::WorkspaceError;
 use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
 
 pub const MANIFEST: &str = "pack.toml";
@@ -66,25 +71,35 @@ pub struct PackFile {
     /// A [`crate::behaviours::Behaviour`] each, with the `types` it is for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behaviours: Vec<BTreeMap<String, serde_json::Value>>,
+    /// Read from the workspace's own pack; see [`crate::layouts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<Layout>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<ClaimDef>,
+}
+
+impl PackFile {
+    fn only_layouts(&self) -> bool {
+        let Self { predicates, types, entities, behaviours, layouts, claims } = self;
+        !layouts.is_empty() && predicates.is_empty() && types.is_empty() && entities.is_empty() && behaviours.is_empty() && claims.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PredicateDef {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cardinality: Option<Cardinality>,
     /// Entity type of the object, or `literal`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<String>,
     /// Its value is part of an entity's one-line summary, e.g. in search hits.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub summary: bool,
 }
 
@@ -92,11 +107,11 @@ pub struct PredicateDef {
 #[serde(deny_unknown_fields)]
 pub struct TypeDef {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtype_of: Vec<String>,
 }
 
@@ -120,21 +135,21 @@ impl OneOrMany {
 #[serde(deny_unknown_fields)]
 pub struct EntityDef {
     pub id: String,
-    #[serde(rename = "type", default)]
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub types: Option<OneOrMany>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub properties: BTreeMap<String, serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<RelationDef>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority: Option<Authority>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rationale: Option<String>,
 }
 
@@ -143,11 +158,11 @@ pub struct EntityDef {
 pub struct RelationDef {
     pub predicate: String,
     pub target: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub qualifiers: BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "Validity::is_open")]
     pub valid: Validity,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rationale: Option<String>,
 }
 
@@ -226,9 +241,12 @@ impl PackSource {
         for path in files {
             let rel = path.strip_prefix(&self.dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             let text = fs::read_to_string(&path).map_err(|e| self.invalid(format!("{rel}: {e}")))?;
-            hash_input.extend_from_slice(rel.as_bytes());
-            hash_input.extend_from_slice(text.as_bytes());
             let file: PackFile = serde_norway::from_str(&text).map_err(|e| self.invalid(format!("{rel}: {e}")))?;
+            // Agents are shown the version, and a layout is not for them.
+            if !file.only_layouts() {
+                hash_input.extend_from_slice(rel.as_bytes());
+                hash_input.extend_from_slice(text.as_bytes());
+            }
             self.expand(&rel, file, default_authority, &mut records)?;
         }
         Ok((records, format!("sha256:{}", hex_sha256(&hash_input))))
@@ -276,6 +294,11 @@ impl PackSource {
             }
         }
 
+        // Checked here so a mistake is found at sync, but never a record.
+        for layout in &pack.layouts {
+            layout.check().map_err(|e| self.invalid(format!("{file}: {e}")))?;
+        }
+
         for mut b in pack.behaviours {
             let types = b.remove("types").unwrap_or_default();
             let types: Vec<String> = serde_json::from_value(types)
@@ -318,6 +341,41 @@ impl PackSource {
         }
         Ok(())
     }
+}
+
+/// The files of a pack directory, by path relative to it.
+pub(crate) fn read_files(dir: &Path) -> Result<Vec<(String, PackFile)>, WorkspaceError> {
+    let mut paths = Vec::new();
+    if dir.is_dir() {
+        collect_yaml(dir, &mut paths)?;
+    }
+    paths.sort();
+    paths.into_iter().map(|path| Ok((path.strip_prefix(dir).unwrap_or(&path).to_string_lossy().replace('\\', "/"), read_file(&path)?))).collect()
+}
+
+/// One file of a pack; an empty one if it does not exist.
+pub(crate) fn read_file(path: &Path) -> Result<PackFile, WorkspaceError> {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_norway::from_str(&text).map_err(|e| WorkspaceError::Config(format!("{}: {e}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PackFile::default()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Replace one file of a pack, whole or not at all.
+pub(crate) fn write_file(path: &Path, about: &str, file: &PackFile) -> Result<(), WorkspaceError> {
+    let body = serde_norway::to_string(file).map_err(|e| WorkspaceError::Config(e.to_string()))?;
+    replace(path, format!("# {about}\n{body}").as_bytes())
+}
+
+/// Write beside `path`, under a name packs do not read, then move into place.
+pub(crate) fn replace(path: &Path, body: &[u8]) -> Result<(), WorkspaceError> {
+    let (dir, name) = (path.parent().unwrap_or(Path::new("")), path.file_name().unwrap_or_default().to_string_lossy());
+    fs::create_dir_all(dir)?;
+    let draft = dir.join(format!(".{name}.tmp"));
+    fs::write(&draft, body)?;
+    fs::rename(&draft, path).inspect_err(|_| drop(fs::remove_file(&draft)))?;
+    Ok(())
 }
 
 fn collect_yaml(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {

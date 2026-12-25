@@ -12,7 +12,7 @@
 | Facts from external sources | Each person syncs them independently into their own `.teialo/`, with their own access. They are never committed or shared; shared files refer to external facts by id only. |
 | How do programs ask? | Through one type, `Graph` (`teialo::Graph`): blocking calls that return typed values. The MCP tools and the `teialo` command call the same methods, so an agent, a person and a host program get the same answer. A host that cannot start a process (a phone app) builds a graph from its own sources, which touches no file; see [EMBEDDING.md](EMBEDDING.md). Errors carry a stable code. |
 | Who may see what? | By default everyone who can read a graph sees all of it, and access is each person syncing with their own credentials. A host that serves many people from one graph states a scope on the facts or entities that are restricted (`onto:scope`) and asks through `Graph::for_reader`. The reader's graph answers from a copy that holds only what they may see, so no question can return the rest, and the test compares its answers with a graph that never held the hidden facts. Teialo gives scopes no meaning: the host decides who holds one. |
-| UX | Deferred. The CLI and MCP server come first. |
+| UX | `teialo app`: a server on the person's own machine and one page, inside the CLI. The page is built from the graph, so any type or predicate has a place; a team's layouts are in its pack (`layouts.yaml`) and never become claims. |
 | Python | The `teialo` package (`crates/teialo-py`, PyO3): the graph inside a Python program, with sources written in Python. A Python provider can also plug in as a `command` source. |
 
 ## Model
@@ -217,4 +217,4 @@ budget) plus the skill text, which fits in an 8–16k window.
    catalog reads may need a "live source" path beside sync.
 4. SQLCipher feature, optional embeddings (`fastembed` + `sqlite-vec`) if
    lexical search proves insufficient on real queries.
-5. Hosted central service as a `Source`; UX.
+5. Hosted central service as a `Source`.

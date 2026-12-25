@@ -58,6 +58,7 @@ use serde::{Deserialize, Serialize};
 use teialo_core::{Authority, Claim, EntityView, Layer, Page, Provenance, Record, ResolutionMode, Source, SourceError, SourceInfo, vocab};
 use teialo_store::{MemoryStore, Neighborhood, ProposalStatus, SourceState, Store, StoreError};
 
+pub use crate::add::{NewFact, Plan, PlannedFact, Problem};
 use crate::behaviours::Behaviours;
 pub use crate::compact::instruction_like;
 use crate::config::ResolutionConfig;
@@ -65,7 +66,7 @@ use crate::digest::DigestOptions;
 use crate::issues::{self, Scope};
 pub use crate::proposals::{Proposal, ProposalRequest};
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
-use crate::{SourceRole, compact, proposals, wiki};
+use crate::{SourceRole, add, compact, proposals, wiki};
 
 mod overview;
 mod path;
@@ -677,6 +678,23 @@ impl Graph {
         let mut store = self.change()?;
         self.shared.workspace.proposal_target()?;
         proposals::accept(&self.shared.workspace, &mut **store, digest, accepted_by).map_err(invalid_request)
+    }
+
+    /// What adding `rows` would record, and what is wrong with them. Writes
+    /// nothing. Needs a workspace directory with a pack to receive them.
+    pub fn plan_facts(&self, rows: &[NewFact]) -> Result<Plan> {
+        self.read(|ws, store| add::plan(ws, store, rows).map_err(invalid_request))
+    }
+
+    /// A person adds facts to the workspace's pack, for them to commit: every
+    /// row, or none if one has a problem.
+    pub fn add_facts(&self, rows: &[NewFact], by: &str) -> Result<Plan> {
+        add::write(&self.shared.workspace, &mut **self.change()?, rows, by).map_err(invalid_request)
+    }
+
+    /// A person takes back a fact added with [`Graph::add_facts`].
+    pub fn remove_fact(&self, subject: &str, predicate: &str, object: &teialo_core::Object) -> Result<()> {
+        add::remove(&self.shared.workspace, &mut **self.change()?, subject, predicate, object).map_err(invalid_request)
     }
 
     /// A person rejects a proposal.
