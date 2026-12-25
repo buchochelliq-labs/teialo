@@ -234,7 +234,12 @@ fn a_team_chooses_in_its_own_pack_and_can_go_back() {
     // One that a person wrote in another file is theirs to take out.
     std::fs::write(dir.path().join(".ontology/ours.yaml"), "meanings: { concept:customer: concept:buyer }\n").unwrap();
     assert_eq!(chosen().as_deref(), Some("concept:buyer"));
-    assert!(graph.choose_meaning(WORD, None).unwrap_err().to_string().contains("another file of the pack"));
+    let refused = || graph.choose_meaning(WORD, None).unwrap_err().to_string().contains("another file of the pack");
+    assert!(refused());
+    // Nor does taking out one over it look like going back to the default.
+    graph.choose_meaning(WORD, Some("concept:subscriber")).unwrap();
+    assert!(refused());
+    assert_eq!(chosen().as_deref(), Some("concept:subscriber"), "a refusal changes nothing");
 }
 
 #[test]
@@ -270,4 +275,27 @@ fn a_meaning_holds_for_its_time() {
     assert_eq!(graph.meanings().unwrap()[0].meanings.len(), 3);
     let then = graph.entity(EntityRequest { id: WORD.into(), as_of: Some("2019-06-01".into()), ..Default::default() }).unwrap();
     assert_eq!(then.meanings[0].meanings.len(), 4);
+
+    // So does what a meaning says, and the word's name.
+    let dated = |id: &str, predicate: &str, value: &str, from: &str, until: Option<&str>| {
+        let mut claim = Claim::literal(id, predicate, value);
+        claim.valid.from = Some(from.into());
+        claim.valid.until = until.map(str::to_string);
+        claim
+    };
+    let claims = vec![
+        Claim::relation("concept:lead", "meaning_of", "concept:contact"),
+        dated("concept:lead", "onto:definition", "Asked for a quote.", "2018-01-01", Some("2020-01-01")),
+        dated("concept:lead", "onto:definition", "Asked for a call.", "2020-01-01", None),
+        dated("concept:contact", "onto:label", "Prospect", "2018-01-01", Some("2020-01-01")),
+        dated("concept:contact", "onto:label", "Contact", "2020-01-01", None),
+    ];
+    let graph = built(with(vec![]).claims("crm", Layer::Repository, Authority::Reviewed, claims));
+    let at = |as_of: Option<&str>| {
+        let word = graph.entity(EntityRequest { id: "concept:contact".into(), as_of: as_of.map(Into::into), ..Default::default() }).unwrap().meanings.remove(0);
+        format!("{} {}", word.word, word.meanings[0])
+    };
+    let (then, now) = (at(Some("2019-06-01")), at(None));
+    assert!(then.contains("Prospect") && then.contains("a quote") && !then.contains("a call"), "{then}");
+    assert!(now.contains("\"Contact\"") && now.contains("a call") && !now.contains("a quote"), "{now}");
 }

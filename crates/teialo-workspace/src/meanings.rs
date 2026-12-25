@@ -23,6 +23,7 @@
 //! workspace's own pack only, and one in a pack from elsewhere does nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -112,6 +113,8 @@ pub struct Meaning {
 /// The words of a graph that have meanings.
 #[derive(Clone, Debug, Default)]
 pub struct Meanings {
+    /// When: what a meaning says is what it said then.
+    instant: String,
     words: BTreeMap<String, Word>,
     /// Meaning → what counts it.
     counters: BTreeMap<String, BTreeSet<String>>,
@@ -139,7 +142,7 @@ impl Meanings {
                 }
             }
         }
-        let mut out = Self::default();
+        let mut out = Self { instant: instant.to_string(), ..Default::default() };
         if found.is_empty() {
             return Ok(out);
         }
@@ -206,7 +209,7 @@ impl Meanings {
         let mut order: Vec<&String> = known.meanings.iter().collect();
         order.sort_by_key(|m| Some(m.as_str()) != known.choice.meaning());
         let describe = |id: &String| -> Result<Meaning> {
-            let view = workspace.resolver(Some(workspace.now())).resolve_entity(id, &store.records_about(id)?, &schema);
+            let view = workspace.resolver(Some(self.instant.clone())).resolve_entity(id, &store.records_about(id)?, &schema);
             let disputed = view.property(vocab::DEFINITION).is_some_and(|p| p.values.is_empty() && p.conflict.is_some());
             Ok(Meaning {
                 id: id.clone(),
@@ -248,7 +251,7 @@ impl Meanings {
         if let Some(source) = &word.unused_default {
             why.push_str(&format!(". {source} states another default, which is not used: only a central source can set one"));
         }
-        let view = workspace.resolver(Some(workspace.now())).resolve_entity(id, &store.records_about(id)?, &workspace.schema(store)?);
+        let view = workspace.resolver(Some(self.instant.clone())).resolve_entity(id, &store.records_about(id)?, &workspace.schema(store)?);
         Ok(Some(WordMeanings { word: named(id, view.text(vocab::LABEL)), chosen: word.choice.meaning().map(str::to_string), why, meanings }))
     }
 
@@ -309,15 +312,20 @@ pub(crate) fn check_default(behaviours: &Behaviours, target: &SourceConfig, pred
     Ok(())
 }
 
+/// The choices in [`FILE`], and those in the other files of the pack.
+fn chosen_in(dir: &Path) -> Result<[BTreeMap<String, String>; 2]> {
+    let [mut own, mut others] = [BTreeMap::new(), BTreeMap::new()];
+    for (name, file) in pack::read_files(dir)? {
+        if name == FILE { own = file.meanings } else { others.extend(file.meanings) }
+    }
+    Ok([own, others])
+}
+
 /// What this team chose: word → meaning. [`FILE`] wins over another file of
 /// the pack.
 pub fn choices(workspace: &Workspace) -> Result<BTreeMap<String, String>> {
     let Ok((_, dir)) = workspace.proposal_target() else { return Ok(workspace.meanings.clone()) };
-    let mut chosen = BTreeMap::new();
-    let mut own = BTreeMap::new();
-    for (name, file) in pack::read_files(&dir)? {
-        if name == FILE { own = file.meanings } else { chosen.extend(file.meanings) }
-    }
+    let [own, mut chosen] = chosen_in(&dir)?;
     chosen.extend(own);
     Ok(chosen)
 }
@@ -343,11 +351,12 @@ pub fn choose(workspace: &Workspace, store: &dyn Store, word: &str, meaning: Opt
     match meaning {
         Some(meaning) => _ = file.meanings.insert(word.to_string(), meaning.to_string()),
         None => {
+            // Taking out ours would only bring that one back.
+            if chosen_in(&dir)?[1].contains_key(word) {
+                return invalid(format!("a choice for `{word}` is in another file of the pack; remove it there"));
+            }
             if file.meanings.remove(word).is_none() {
-                return match choices(workspace)?.contains_key(word) {
-                    true => invalid(format!("the choice for `{word}` is in another file of the pack; remove it there")),
-                    false => invalid(format!("this team has not chosen a meaning for `{word}`")),
-                };
+                return invalid(format!("this team has not chosen a meaning for `{word}`"));
             }
         }
     }
