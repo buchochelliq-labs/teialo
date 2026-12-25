@@ -77,4 +77,5 @@ if the proposal comes back with a warning, prepare it again with a suggested
 predicate, or say in the rationale why a new one is needed. Record a rule
 about a model on the model, not on one of its columns. Show the
 digest: it stays pending until a person runs `teialo proposals accept <digest>`.
-Never say it was saved. Pending proposals appear as `PENDING`; they are not facts.
+Do not run `teialo add` or `teialo proposals accept` yourself: they record a
+fact as the person's own, without review. Never say it was saved. Pending proposals appear as `PENDING`; they are not facts.

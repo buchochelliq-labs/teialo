@@ -219,3 +219,74 @@ fn a_fact_that_holds_only_sometimes_is_not_the_plain_fact() {
     assert_eq!(plan.facts[1].disagrees_with, ["the shop from 2020-01-01 [repo reviewed]"]);
     assert_eq!(graph.plan_facts(&rows).unwrap().new_facts(), 0, "now both are there");
 }
+
+fn layout(value: serde_json::Value) -> layouts::Layout {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn a_type_no_pack_describes_has_its_own_section_in_the_wiki() {
+    let (_dir, graph) = workspace();
+    let rows = [of_kind("Refund policy", row("EU refunds", "limit", "30 days")), of_kind("Other", row("Odd one", "note", "x"))];
+    graph.add_facts(&rows, "Ada").unwrap();
+    let pages = graph.wiki_pages().unwrap();
+    let home = &pages["README.md"];
+    assert!(pages.contains_key("refund-policy/refund-policy-eu-refunds.md"), "{:?}", pages.keys());
+    assert!(home.contains("- [Refund policy](refund-policy/_index.md): 1\n"), "{home}");
+    // `Other` is still the place for what has no type, under its own folder.
+    assert!(home.contains("- [Other](other-2/_index.md): 1\n") && home.contains("- [Other](other/_index.md): 2\n"), "{home}");
+}
+
+#[test]
+fn the_wiki_follows_the_teams_layout() {
+    let (dir, graph) = workspace();
+    let rows = [
+        row("Customer", "sold in", "shop | app"),
+        row("Customer", "known problem", "Two systems"),
+        row("Customer", "owned by", "Finance"),
+        row("Customer", "note", "n"),
+        row("Customer", "remark", "r"),
+    ];
+    graph.add_facts(&rows, "Ada").unwrap();
+    let page = |graph: &Graph| graph.wiki_pages().unwrap().into_iter().find(|(path, _)| path.ends_with("concept-customer.md")).unwrap().1;
+    let standard = page(&graph);
+    let arrange = |sources: bool| {
+        layouts::save(
+            graph.workspace(),
+            layout(serde_json::json!({ "type": "BusinessConcept", "sources": sources, "sections": [
+                { "title": "Read this first", "show": ["known_problem"], "as": "cards" },
+                { "title": "Where", "show": ["sold_in", "owned_by"], "as": "table" },
+                { "title": "Rows", "show": ["grain"], "as": "list" },
+                { "title": "Nothing here", "show": ["no_such"] }
+            ]})),
+        )
+        .unwrap();
+    };
+    arrange(false);
+    let arranged = page(&graph);
+    for part in [
+        "## Read this first\n\n> **Known problem**\\\n> Two systems\\\n> _(reviewed)_\n",
+        "## Where\n\n| What it says | Value | How sure |\n|---|---|---|\n",
+        "| Owned by | [Finance](",
+        "| Sold in | shop \\| app | reviewed |\n",
+        "## Rows\n\n- One row is: one row per account _(reviewed)_\n",
+        "3 more facts are not in the team's layout for this page.",
+    ] {
+        assert!(arranged.contains(part), "{part}\n---\n{arranged}");
+    }
+    assert!(!arranged.contains("Nothing here") && !arranged.contains("## Agreed"), "{arranged}");
+    arrange(true);
+    assert!(page(&graph).contains("| Who says so | How sure |") && page(&graph).contains("repo by Ada · `added.yaml#"), "{}", page(&graph));
+
+    // The other pages and what agents get are as before, and so is this one
+    // when the layout goes.
+    layouts::reset(graph.workspace(), "BusinessConcept").unwrap();
+    assert_eq!(page(&graph), standard);
+
+    // A layout cannot hide a disagreement.
+    arrange(false);
+    fs::write(dir.path().join(".ontology/more.yaml"), "claims: [{ subject: concept:customer, predicate: grain, object: { literal: one row per person } }]")
+        .unwrap();
+    graph.sync(&Default::default()).unwrap();
+    assert!(page(&graph).contains("## Sources disagree") && page(&graph).contains("one row per person"), "{}", page(&graph));
+}

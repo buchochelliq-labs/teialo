@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod add;
 mod agents;
 mod app;
 mod review;
@@ -101,6 +102,11 @@ enum Command {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
+    /// Add facts to your team's pack, in your own words: one, or a file of them.
+    /// Shows what would change, then asks.
+    ///
+    /// teialo add "Refund policy" "Applies to" "Orders under 30 days old" --kind Policy
+    Add(add::Args),
     /// Review proposals made by agents.
     Proposals {
         #[command(subcommand)]
@@ -447,6 +453,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 None => print_json(&around)?,
             }
         }
+        Command::Add(args) => return add::run(&graph, args),
         Command::Trust { source } => match workspace.trust(&source)? {
             Some(command) => {
                 done(&format!("Trusted `{source}` to run {command:?} on this machine. A change to this command in teialo.toml needs trusting again."))
