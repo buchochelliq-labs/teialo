@@ -32,6 +32,9 @@ pub struct Args {
     /// says, value and, if you like, kind. CSV, tab-separated, or `a | b | c`.
     #[arg(long, short, value_name = "FILE", conflicts_with = "thing")]
     file: Option<PathBuf>,
+    /// How the file separates its columns, where its name and first row do not say.
+    #[arg(long, value_enum, requires = "file")]
+    format: Option<Format>,
     /// Your name, recorded with the facts (defaults to git user.name).
     #[arg(long)]
     by: Option<String>,
@@ -50,7 +53,7 @@ pub fn run(graph: &Graph, args: Args) -> Result<ExitCode> {
         bail!("nothing is synced yet, so names cannot be looked up; run `teialo sync` first");
     }
     let (rows, lines) = match &args.file {
-        Some(path) => read(path)?,
+        Some(path) => read(path, args.format)?,
         None => {
             let part = |p: &Option<String>| p.clone().unwrap_or_default();
             (vec![NewFact { thing: part(&args.thing), kind: args.kind.clone(), says: part(&args.says), value: part(&args.value) }], Vec::new())
@@ -149,26 +152,71 @@ fn row_notes<'a>(fact: &'a PlannedFact, told: &mut BTreeSet<&'a str>) -> Vec<(&'
     notes.into_iter().map(|(style, note)| (style, ui::safe(&note).replace('\n', " "))).collect()
 }
 
+/// How a file separates its columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum Format {
+    /// `a,b,c`, with quotation marks around a value that has a comma.
+    Csv,
+    /// Separated by tabs, as copied from a spreadsheet.
+    Tsv,
+    /// `a | b | c`, written by hand.
+    Pipe,
+}
+
+impl Format {
+    fn separator(self) -> u8 {
+        match self {
+            Self::Csv => b',',
+            Self::Tsv => b'\t',
+            Self::Pipe => b'|',
+        }
+    }
+
+    /// The only format in which the first row has the right columns. A guess
+    /// between two could record something else than the person wrote.
+    fn of(text: &str) -> Result<Self> {
+        let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+        // Every second piece is inside quotation marks; what is left of it keeps its place.
+        let unquoted = first.split('"').step_by(2).collect::<Vec<_>>().join("\"");
+        let columns = |text: &str, format: Self| {
+            let separator = char::from(format.separator());
+            text.trim_end_matches([separator, ' ']).matches(separator).count() + 1
+        };
+        let fits = |format: &Self| match format {
+            // Quotation marks do not hold a value together there.
+            Self::Pipe => (3..=4).contains(&columns(first, *format)) && first.matches('|').count() == unquoted.matches('|').count(),
+            _ => (3..=4).contains(&columns(&unquoted, *format)),
+        };
+        match [Self::Csv, Self::Tsv, Self::Pipe].into_iter().filter(fits).collect::<Vec<_>>()[..] {
+            [format] => Ok(format),
+            [] => bail!(
+                "nothing was added: the first row needs a thing, what it says and a value, then its kind if you like. If it has them, pass --format csv, tsv or pipe"
+            ),
+            _ => bail!("nothing was added: the first row can be read in more than one way. Pass --format csv, tsv or pipe"),
+        }
+    }
+}
+
 /// The rows of a file, and the line each is on.
-fn read(path: &Path) -> Result<(Vec<NewFact>, Vec<u64>)> {
+fn read(path: &Path, format: Option<Format>) -> Result<(Vec<NewFact>, Vec<u64>)> {
     let mut text = String::new();
     if path == Path::new("-") {
         std::io::stdin().read_to_string(&mut text).context("cannot read standard input")?;
     } else {
         text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     }
-    rows(&text, path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")))
+    let named = |name: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(name));
+    let by_name = if named("csv") { Some(Format::Csv) } else { named("tsv").then_some(Format::Tsv) };
+    rows(&text, format.or(by_name))
 }
 
-fn rows(text: &str, csv: bool) -> Result<(Vec<NewFact>, Vec<u64>)> {
+fn rows(text: &str, format: Option<Format>) -> Result<(Vec<NewFact>, Vec<u64>)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
-    let separator = match () {
-        _ if csv => b',',
-        _ if first.contains('\t') => b'\t',
-        _ if first.contains('|') => b'|',
-        _ => b',',
+    let format = match format {
+        Some(format) => format,
+        None => Format::of(text)?,
     };
+    let separator = format.separator();
     // In `a | b | c` a quotation mark is only that.
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
@@ -216,8 +264,8 @@ fn rows(text: &str, csv: bool) -> Result<(Vec<NewFact>, Vec<u64>)> {
 mod tests {
     use super::*;
 
-    fn cells(text: &str, csv: bool) -> Vec<(String, String, String, Option<String>, u64)> {
-        let (rows, lines) = rows(text, csv).unwrap();
+    fn cells(text: &str, format: Option<Format>) -> Vec<(String, String, String, Option<String>, u64)> {
+        let (rows, lines) = rows(text, format).unwrap();
         rows.into_iter().zip(lines).map(|(r, line)| (r.thing, r.says, r.value, r.kind, line)).collect()
     }
 
@@ -225,16 +273,30 @@ mod tests {
     fn a_file_can_come_from_a_spreadsheet_or_be_written_by_hand() {
         let row = |value: &str, kind: Option<&str>, line| ("Refunds".to_string(), "limit".to_string(), value.to_string(), kind.map(str::to_string), line);
         assert_eq!(
-            cells("\u{feff}Thing,Says,Value,Kind\n\nRefunds,limit,\"30, or \"\"so\"\"\",Policy\nRefunds,limit,x,\n", true),
+            cells("\u{feff}Thing,Says,Value,Kind\n\nRefunds,limit,\"30, or \"\"so\"\"\",Policy\nRefunds,limit,x,\n", Some(Format::Csv)),
             [row("30, or \"so\"", Some("Policy"), 3), row("x", None, 4)]
         );
-        assert_eq!(cells("Refunds\tlimit\ta, b | c\n", false), [row("a, b | c", None, 1)]);
-        assert_eq!(cells("Refunds | limit | 30 \"days\" | Policy\n\nRefunds|limit|x", false), [row("30 \"days\"", Some("Policy"), 1), row("x", None, 3)]);
+        assert_eq!(cells("Refunds\tlimit\ta, b | c\n", None), [row("a, b | c", None, 1)]);
+        assert_eq!(cells("Refunds | limit | 30 \"days\" | Policy\n\nRefunds|limit|x", None), [row("30 \"days\"", Some("Policy"), 1), row("x", None, 3)]);
+    }
+
+    #[test]
+    fn a_separator_inside_a_value_does_not_split_it() {
+        let value = |text: &str, format| cells(text, format)[0].2.clone();
+        assert_eq!(value("Refunds,note,\"shop | app | phone\",Policy\n", None), "shop | app | phone");
+        assert_eq!(value("Refunds,note,\"a\tb\tc\"\n", None), "a\tb\tc");
+        assert_eq!(value("Refunds | note | 30 days, EU\n", None), "30 days, EU");
+        // What could be either is asked, not guessed.
+        for text in ["Refunds | note | EU, UK, US\n", "Refunds,note,a | b | c\n", "Refunds | note | \"a | b\"\n"] {
+            assert!(rows(text, None).unwrap_err().to_string().contains("--format"), "{text}");
+        }
+        assert_eq!(value("Refunds | note | EU, UK, US\n", Some(Format::Pipe)), "EU, UK, US");
+        assert_eq!(value("Refunds,note,a | b | c\n", Some(Format::Csv)), "a | b | c");
     }
 
     #[test]
     fn a_row_with_the_wrong_columns_is_named_by_its_line() {
-        let error = rows("a,b,c\na,b\n\na,b,c,d,e\n", true).unwrap_err().to_string();
+        let error = rows("a,b,c\na,b\n\na,b,c,d,e\n", Some(Format::Csv)).unwrap_err().to_string();
         assert!(error.ends_with("Look at line 2, 4"), "{error}");
     }
 }

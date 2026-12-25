@@ -175,7 +175,9 @@ use this: they propose, and you review.
 
 A file has one fact a row: thing, what it says, value and, if you like, the kind of
 thing. It can be CSV, tab-separated, or written by hand as `thing | says | value`.
-A first row of `thing,says,value,kind` is taken as a heading. `--file -` reads
+A first row of `thing,says,value,kind` is taken as a heading. Where the first row
+could be read in more than one way, the command stops and asks for `--format`
+(`csv`, `tsv` or `pipe`). `--file -` reads
 standard input.
 
 ## The app
