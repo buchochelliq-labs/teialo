@@ -181,3 +181,41 @@ fn a_layout_is_the_teams_own_and_never_a_fact() {
     fs::write(dir.path().join(".ontology/layouts.yaml"), "layouts: [{ type: BusinessConcept, sections: [{ title: ' ', show: [] }] }]").unwrap();
     assert!(serde_json::to_string(&graph.sync(&Default::default()).unwrap()).unwrap().contains("needs a title"));
 }
+
+#[test]
+fn going_back_to_the_standard_page_leaves_what_agents_get_alone() {
+    let (_dir, graph) = workspace();
+    let digest = graph.digest(&DigestOptions::default()).unwrap();
+    let layout = serde_json::from_value(serde_json::json!({ "type": "Team", "sections": [{ "title": "Notes", "show": ["note"] }] })).unwrap();
+    layouts::save(graph.workspace(), layout).unwrap();
+    layouts::reset(graph.workspace(), "Team").unwrap();
+    graph.sync(&Default::default()).unwrap();
+    assert_eq!(graph.digest(&DigestOptions::default()).unwrap(), digest);
+}
+
+#[test]
+fn the_standard_page_replaces_a_layout_written_in_another_file() {
+    let (dir, graph) = workspace();
+    fs::write(dir.path().join(".ontology/pages.yaml"), "layouts: [{ type: Team, sections: [{ title: Notes, show: [note] }] }]").unwrap();
+    assert!(layouts::load(graph.workspace()).unwrap().contains_key("Team"));
+    layouts::reset(graph.workspace(), "Team").unwrap();
+    assert!(layouts::load(graph.workspace()).unwrap().is_empty());
+}
+
+#[test]
+fn a_fact_that_holds_only_sometimes_is_not_the_plain_fact() {
+    let (dir, graph) = workspace();
+    fs::write(
+        dir.path().join(".ontology/some.yaml"),
+        "claims:\n  - { subject: concept:customer, predicate: seen_in, object: { literal: the shop }, qualifiers: { region: EU } }\n  - { subject: concept:customer, predicate: sold_in, object: { literal: the shop }, valid: { from: 2020-01-01 } }\n",
+    )
+    .unwrap();
+    graph.sync(&Default::default()).unwrap();
+    let rows = [row("Customer", "seen_in", "the shop"), row("Customer", "sold_in", "the shop")];
+    let plan = graph.add_facts(&rows, "Ada").unwrap();
+    assert_eq!(plan.new_facts(), 2);
+    // The page will show each pair as a disagreement, so the preview says so.
+    assert_eq!(plan.facts[0].disagrees_with, ["the shop (region: EU) [repo reviewed]"]);
+    assert_eq!(plan.facts[1].disagrees_with, ["the shop from 2020-01-01 [repo reviewed]"]);
+    assert_eq!(graph.plan_facts(&rows).unwrap().new_facts(), 0, "now both are there");
+}

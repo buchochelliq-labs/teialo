@@ -124,7 +124,7 @@ function sure(fact) {
 const said = (fact) => h('span', { title: fact.sources.map((s) => s.at).filter(Boolean).join('\n') }, [...new Set(fact.sources.map((s) => (s.by ? `${s.by} (${s.source})` : s.source)))].join(', '));
 
 function value(fact) {
-  const more = Object.entries(fact.qualifiers || {}).map(([k, v]) => k.replaceAll('_', ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))).join(', ');
+  const more = Object.entries({ ...fact.qualifiers, ...fact.valid }).map(([k, v]) => k.replaceAll('_', ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))).join(', ');
   return [fact.entity ? thingLink(fact.entity, fact.text) : fact.text, more && h('span', { class: 'soft' }, ` (${more})`), fact.instructions && h('div', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.')];
 }
 

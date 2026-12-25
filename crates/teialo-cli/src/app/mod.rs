@@ -263,6 +263,7 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
                     "entity": entity,
                     "object": value.object,
                     "qualifiers": value.qualifiers,
+                    "valid": value.valid,
                     "sources": value.sources.iter().map(|p| json!({ "source": p.source_id, "authority": p.authority, "by": p.attributed_to, "at": p.locator, "why": p.rationale })).collect::<Vec<_>>(),
                     "state": state,
                     "instructions": instruction_like(&text),

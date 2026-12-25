@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use teialo_core::digest::hex_sha256;
 
 use crate::behaviours::Behaviour;
-use crate::layouts::Layout;
+use crate::layouts::{self, Layout};
 use crate::workspace::WorkspaceError;
 use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
 
@@ -79,9 +79,9 @@ pub struct PackFile {
 }
 
 impl PackFile {
-    fn only_layouts(&self) -> bool {
-        let Self { predicates, types, entities, behaviours, layouts, claims } = self;
-        !layouts.is_empty() && predicates.is_empty() && types.is_empty() && entities.is_empty() && behaviours.is_empty() && claims.is_empty()
+    fn says_nothing(&self) -> bool {
+        let Self { predicates, types, entities, behaviours, layouts: _, claims } = self;
+        predicates.is_empty() && types.is_empty() && entities.is_empty() && behaviours.is_empty() && claims.is_empty()
     }
 }
 
@@ -242,8 +242,10 @@ impl PackSource {
             let rel = path.strip_prefix(&self.dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             let text = fs::read_to_string(&path).map_err(|e| self.invalid(format!("{rel}: {e}")))?;
             let file: PackFile = serde_norway::from_str(&text).map_err(|e| self.invalid(format!("{rel}: {e}")))?;
-            // Agents are shown the version, and a layout is not for them.
-            if !file.only_layouts() {
+            // Agents are shown the version, and a layout is not for them, nor
+            // is the file that is left when the last one goes.
+            let only_layouts = file.says_nothing() && (rel == layouts::FILE || !file.layouts.is_empty());
+            if !only_layouts {
                 hash_input.extend_from_slice(rel.as_bytes());
                 hash_input.extend_from_slice(text.as_bytes());
             }

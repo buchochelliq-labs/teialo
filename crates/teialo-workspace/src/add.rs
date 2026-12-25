@@ -376,11 +376,12 @@ pub fn plan(workspace: &Workspace, store: &dyn Store, rows: &[NewFact]) -> Resul
         let view = resolver.resolve_entity(&thing, &store.records_about(&thing)?, &schema);
         let property = view.property(&predicate);
         let values: Vec<_> = property.map(|p| p.conflict.as_ref().map_or(&p.values, |c| &c.candidates).iter().collect()).unwrap_or_default();
-        let same = |v: &&teialo_core::Value| v.object == object;
+        // One that holds only somewhere, or for a time, is another fact.
+        let same = |v: &&teialo_core::Value| v.object == object && v.qualifiers.is_empty() && v.valid.is_open();
         let already_said = values.iter().filter(|v| same(v)).any(|v| v.sources.iter().any(|p| p.source_id == target))
             || !seen.insert((thing.clone(), predicate.clone(), compact::object(&object)));
         let one = schema.cardinality(&predicate, &object) == Cardinality::One;
-        let disagrees_with = values.iter().filter(|v| one && !same(v)).map(|v| format!("{} {}", compact::object(&v.object), compact::sources(v))).collect();
+        let disagrees_with = values.iter().filter(|v| one && !same(v)).map(|v| said(v)).collect();
         let similar = if new_predicate && !plan.facts.iter().any(|f: &PlannedFact| f.predicate == predicate) {
             let request = ProposalRequest {
                 subject: thing.clone(),
@@ -413,6 +414,13 @@ pub fn plan(workspace: &Workspace, store: &dyn Store, rows: &[NewFact]) -> Resul
     }
     plan.problems.sort_by_key(|p| p.row);
     Ok(plan)
+}
+
+/// `the shop (region: EU) from 2020-01-01 [repo reviewed]`
+fn said(value: &teialo_core::Value) -> String {
+    let bound = |word: &str, at: &Option<String>| at.as_ref().map(|at| format!(" {word} {at}")).unwrap_or_default();
+    let (from, until) = (bound("from", &value.valid.from), bound("until", &value.valid.until));
+    format!("{}{}{from}{until} {}", compact::object(&value.object), compact::qualifiers(value), compact::sources(value))
 }
 
 #[derive(Default)]

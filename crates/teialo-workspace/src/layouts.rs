@@ -69,6 +69,12 @@ fn is_yes(value: &bool) -> bool {
 }
 
 impl Layout {
+    /// The page of a type that has no layout: every fact, in one table.
+    pub fn standard(for_type: &str) -> Self {
+        let facts = Section { title: "Facts".into(), show: vec![REST.into()], style: Style::Table };
+        Self { for_type: for_type.into(), sections: vec![facts], sources: true, authority: true }
+    }
+
     /// What is wrong with it, if anything.
     pub fn check(&self) -> std::result::Result<(), String> {
         if self.for_type.trim().is_empty() {
@@ -85,7 +91,8 @@ impl Layout {
 }
 
 /// The layouts in the workspace's own pack, by type. [`FILE`] wins over
-/// another file of the pack. None when there is no such pack.
+/// another file of the pack. A type with the standard page is not listed.
+/// None when there is no such pack.
 pub fn load(workspace: &Workspace) -> Result<BTreeMap<String, Layout>> {
     let Ok((_, dir)) = workspace.proposal_target() else { return Ok(BTreeMap::new()) };
     let mut layouts = BTreeMap::new();
@@ -98,6 +105,7 @@ pub fn load(workspace: &Workspace) -> Result<BTreeMap<String, Layout>> {
         }
     }
     layouts.extend(own.into_iter().map(|l| (l.for_type.clone(), l)));
+    layouts.retain(|for_type, layout| *layout != Layout::standard(for_type));
     Ok(layouts)
 }
 
@@ -108,9 +116,14 @@ pub fn save(workspace: &Workspace, layout: Layout) -> Result<()> {
     change(workspace, &for_type, Some(layout))
 }
 
-/// Go back to the standard page for a type.
+/// Go back to the standard page for a type. When another file of the pack has
+/// a layout for it, [`FILE`] says that the standard page is used instead.
 pub fn reset(workspace: &Workspace, for_type: &str) -> Result<()> {
-    change(workspace, for_type, None)
+    change(workspace, for_type, None)?;
+    if load(workspace)?.contains_key(for_type) {
+        save(workspace, Layout::standard(for_type))?;
+    }
+    Ok(())
 }
 
 fn change(workspace: &Workspace, for_type: &str, layout: Option<Layout>) -> Result<()> {
