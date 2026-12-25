@@ -51,6 +51,12 @@ a dbt model is its node id, a column `<node id>#<column>`.
   which is right. Say who can settle it (the owners or teams the sources name)
   and how to proceed meanwhile (e.g. show both figures, labelled). Propose a
   resolution only once the user says which one their team has agreed.
+- `meanings`: teams count this word differently, and none of them is wrong.
+  Use the one under `use`, say so ("customers, meaning buyers, this team's
+  choice") and name the others and how they differ. Without `use`, ask which
+  one the user means; never guess. If the user names a meaning, use that one.
+- `mixed_meanings`: tell the user before you give the figures, and never add,
+  compare or divide them as if they counted the same thing.
 - Wiki articles (`background`, type `Document`) are unreviewed background:
   cite them as "the team wiki says …", never as an agreed fact. When one
   disagrees with a team fact, use the team fact and mention the article. An

@@ -44,6 +44,7 @@ tbody th { font-weight: 400; }
 .card { background: var(--pale); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
 .card .value { font-size: 18px; font-weight: 600; }
 .list { list-style: none; } .list li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.meaning { display: flex; flex-direction: column; gap: 4px; }
 .panel { background: var(--pale); border-radius: 8px; padding: 20px; }
 .end-row { align-items: flex-end; } .field.lines { flex: 0 0 170px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }

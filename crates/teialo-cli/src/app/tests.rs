@@ -162,3 +162,32 @@ fn a_suggestion_read_in_code_shows_its_lines_and_can_be_corrected() {
     assert_eq!(server.api("cited", None).1, json!([]));
     assert!(pack().contains("lines: '4'"));
 }
+
+#[test]
+fn a_team_chooses_what_a_word_means() {
+    let server = Server::start();
+    let pack = r#"
+types: [{ id: Word }]
+behaviours: [{ section: Words, types: [Word], meanings: { of: meaning_of, counted_by: counts } }]
+entities:
+  - { id: word:client, type: Word, label: Client }
+  - { id: word:buyer, type: Word, label: Buyer, definition: Has bought., relations: [{ predicate: meaning_of, target: word:client }] }
+  - { id: word:payer, type: Word, label: Payer, relations: [{ predicate: meaning_of, target: word:client }] }
+  - { id: report:one, relations: [{ predicate: counts, target: word:buyer }, { predicate: counts, target: word:payer }] }
+"#;
+    std::fs::write(server.dir.path().join(".ontology/words.yaml"), pack).unwrap();
+    assert_eq!(server.api("sync", Some(json!({}))).0, 200);
+    let word = || server.api("thing?id=word%3Aclient", None).1["word"].clone();
+    assert_eq!((word()["by"].as_str(), word()["options"].as_array().unwrap().len()), (Some("nobody"), 2));
+    assert_eq!(server.api("meaning", Some(json!({ "word": "word:client", "meaning": "word:payer" }))).0, 200);
+    assert_eq!((word()["by"].as_str(), word()["chosen"].as_str(), word()["options"][0]["label"].as_str()), (Some("team"), Some("word:payer"), Some("Payer")));
+    // Agents have it at once.
+    assert_eq!(server.graph.meanings().unwrap()[0].chosen.as_deref(), Some("word:payer"));
+    let (status, refused) = server.api("meaning", Some(json!({ "word": "word:client", "meaning": "report:one" })));
+    assert_eq!(status, 400, "{refused}");
+    let (_, buyer) = server.api("thing?id=word%3Abuyer", None);
+    assert_eq!(buyer["meaning_of"][0]["label"], "Client");
+    assert_eq!(server.api("thing?id=report%3Aone", None).1["mixed"].as_array().unwrap().len(), 1);
+    assert_eq!(server.api("meaning", Some(json!({ "word": "word:client", "meaning": null }))).0, 200);
+    assert_eq!(word()["by"], "nobody");
+}

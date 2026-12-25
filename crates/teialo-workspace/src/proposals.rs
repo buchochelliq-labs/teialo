@@ -13,6 +13,7 @@ use teialo_core::digest::canonical_digest;
 use teialo_core::{Authority, Claim, Layer, Object, Property, Provenance, Record, Validity, vocab};
 use teialo_store::{ProposalStatus, Store, StoredProposal};
 
+use crate::behaviours::Behaviours;
 use crate::compact;
 use crate::evidence::{self, CodeState, Evidence};
 use crate::pack::{self, ClaimDef, PackFile};
@@ -249,6 +250,7 @@ fn next_step(status: ProposalStatus, digest: &str) -> String {
 pub fn prepare(workspace: &Workspace, store: &dyn Store, mut request: ProposalRequest, as_of: Option<String>) -> Result<Proposal> {
     validate(&request)?;
     let (target, dir) = workspace.proposal_target()?;
+    crate::meanings::check_default(&Behaviours::load(workspace, store)?, target, &request.predicate).map_err(|e| invalid(format!("this {e}")))?;
     check_code(workspace, &mut request)?;
     let mut digest = canonical_digest(&(&request, &target.id));
 

@@ -1,0 +1,30 @@
+# Two teams use "customer" for different things. Both are right: finance counts
+# those who pay, customer success looks after everyone who signed up.
+entities:
+  - id: concept:customer
+    type: BusinessConcept
+    label: Customer
+
+  - id: concept:paying_customer
+    relations:
+      - { predicate: meaning_of, target: concept:customer }
+      - { predicate: owned_by, target: team:finance-data }
+
+  - id: concept:signed_up_customer
+    type: BusinessConcept
+    label: Signed-up customer
+    definition: >-
+      Any company with an account that is not internal or deleted, whether or
+      not it pays: free plans and trials count.
+    rationale: Agreed by customer success in the 2026 onboarding review.
+    relations:
+      - { predicate: meaning_of, target: concept:customer }
+      - { predicate: owned_by, target: team:customer-success }
+
+  - id: model.acme.rpt_board_metrics
+    relations:
+      - { predicate: counts, target: concept:paying_customer }
+
+  - id: model.acme.customer_health_scores
+    relations:
+      - { predicate: counts, target: concept:signed_up_customer }

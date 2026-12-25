@@ -71,6 +71,7 @@ behaviours:
 | `section` (with `order`, `dir`, `ids`) | The digest and the wiki list the type's entities under this title. `ids` adds entities by id prefix (`model.`). An entity in no section is under "Other". |
 | `parts: true` | The section for parts of entities (`<entity>#<part>`, such as columns). The wiki lists them on their entity's page under this title. |
 | `glossary` | The overview lists the entities as the terms people use, with their aliases and, given `represented_by`, what stands for them. |
+| `meanings` | An entity can be a word that teams count differently: `{ of: meaning_of, counted_by: counts, default: default_meaning }` names the relationships that say so. See [Words with several meanings](#words-with-several-meanings). |
 | `always_on` | The entities come with every answer (`team_standards`, at most ten), as the digest lists them all. One that the `unless` relationship ties to particular entities is reached through those instead, unless the target is one of `except`. One that another points to with `replaced_by` is left out: the narrower rule replaces the general one, which stays a relationship away. |
 | `lifecycle` | The entities are open or closed, and `targets` relates them to what they affect, with a `valid` range for when. The digest and `ontology_context` list those that are not `closed` and affect an entity now (`known_issues`), never as relationships to follow; closed ones only when asked (`--fixed-issues`, `known_issues: all`), and `ontology_entity` with `as_of` lists those that applied then. `status` names the predicate for the state, `open` the state of one that states none, `words` how to write a state, `details` and `notes` the predicates a line shows. |
 
@@ -92,6 +93,41 @@ types without that pack must state their behaviours itself.
 The answers' field names (`known_issues`, `team_standards`, the overview's
 `concepts` and `standards`) are kept for every domain, so clients written for
 the original implementation keep working.
+
+### Words with several meanings
+
+Two teams that count customers differently can both be right. Each meaning is
+an entity of its own, related to the shared word, and what counts something
+says which meaning:
+
+```yaml
+entities:
+  - id: concept:buyer
+    type: BusinessConcept
+    definition: A person who placed an order.
+    relations: [{ predicate: meaning_of, target: concept:customer }]
+  - id: model.shop.fct_repeat_buyers
+    relations: [{ predicate: counts, target: concept:buyer }]
+```
+
+These relationships are read as stated, never resolved, so source priority
+drops no meaning. Two sources that define *one* meaning differently still
+conflict. What the word alone means to a team is:
+
+1. its own choice, `meanings: { concept:customer: concept:buyer }` in its own
+   pack (`teialo meanings use`, the app, or `GraphBuilder::meaning` for a host).
+   Like a layout it is a setting, not a fact, and one in a pack from elsewhere
+   does nothing;
+2. the shared default, `concept:customer default_meaning concept:buyer`,
+   counted only from a source of the central layer, so whoever reviews that
+   pack sets it. A proposal of one for any other pack is refused, and one
+   written there by hand is named as unused;
+3. nothing: the answer has no `use`, and tells the agent to ask.
+
+Answers carry `meanings` (the one to `use`, why, and each other one with its
+definition and what counts it). When entities in one answer count different
+meanings of a word, `mixed_meanings` says so. It is always included, however
+small the budget. A thing that counts the bare word counts as not saying which.
 
 Cardinality comes from `onto:cardinality` claims, then built-ins. Otherwise
 literal-valued predicates are single-valued and relations are multi-valued.

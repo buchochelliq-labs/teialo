@@ -68,6 +68,9 @@ pub struct Workspace {
     files: bool,
     /// The time every answer and sync takes as now: see [`Workspace::at`].
     clock: Option<String>,
+    /// What words mean to a hosted workspace's team, which has no pack of its
+    /// own to say it: see [`crate::meanings`].
+    pub(crate) meanings: BTreeMap<String, String>,
 }
 
 /// A source a host program passes to [`Workspace::hosted`].
@@ -156,7 +159,17 @@ impl Workspace {
             let kind = kinds.get(&source.kind).map_err(|e| invalid(e.to_string()))?;
             sources.insert(source.id.clone(), kind.configure(&source.settings).map_err(invalid)?);
         }
-        Ok(Self { root, config, disabled: applied.disabled, sources, own_commands: applied.own_commands, store_opener: None, files: true, clock: None })
+        Ok(Self {
+            root,
+            config,
+            disabled: applied.disabled,
+            sources,
+            own_commands: applied.own_commands,
+            store_opener: None,
+            files: true,
+            clock: None,
+            meanings: BTreeMap::new(),
+        })
     }
 
     /// A workspace a host program assembles from its own sources, with no
@@ -174,7 +187,17 @@ impl Workspace {
         };
         validate(&config)?;
         let sources = sources.into_iter().map(|s| (s.info.id.clone(), Box::new(s) as Box<dyn ConfiguredSource>)).collect();
-        Ok(Self { root: PathBuf::new(), config, disabled: Vec::new(), sources, own_commands: Vec::new(), store_opener: None, files: false, clock: None })
+        Ok(Self {
+            root: PathBuf::new(),
+            config,
+            disabled: Vec::new(),
+            sources,
+            own_commands: Vec::new(),
+            store_opener: None,
+            files: false,
+            clock: None,
+            meanings: BTreeMap::new(),
+        })
     }
 
     /// Answer and sync as if it were `time` (RFC 3339): what holds, what has

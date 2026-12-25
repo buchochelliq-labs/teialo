@@ -4,7 +4,9 @@
 //!
 //! The files are that implementation's but for three sentences reworded with
 //! the move, as they named dbt, columns or grain: the digest's and the
-//! index's introductions, and the wiki's note on observed facts.
+//! index's introductions, and the wiki's note on observed facts. The pack's
+//! predicates for words with several meanings (#54) also changed the order of
+//! three equally good hits in the shop's search for `issue`.
 //!
 //! To write the files again: TEIALO_SNAPSHOT=write cargo test -p teialo-testkit --all-features --test golden
 

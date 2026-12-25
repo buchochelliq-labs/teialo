@@ -30,6 +30,7 @@ use crate::compact::{instruction_marker, predicate};
 use crate::issues::{self, Scope};
 use crate::kinds::SourceRole;
 use crate::layouts::{self, Layout, REST, Style};
+use crate::meanings::Meanings;
 use crate::proposals;
 use crate::wiki;
 use crate::workspace::{Result, Workspace, WorkspaceError};
@@ -223,6 +224,7 @@ pub fn build(workspace: &Workspace, store: &dyn Store) -> Result<BTreeMap<String
     let resolver = workspace.resolver(Some(now.clone()));
     let wikis = workspace.sources_with_role(SourceRole::Background);
     let behaviours = Behaviours::load(workspace, store)?;
+    let meanings = Meanings::load(workspace, store, &behaviours, &workspace.now())?;
     let resolve = |id: &str| -> Result<EntityView> {
         let mut records = store.records_about(id)?;
         records.extend(proposals::pending_records(store, id)?);
@@ -275,7 +277,7 @@ pub fn build(workspace: &Workspace, store: &dyn Store) -> Result<BTreeMap<String
             unresolved.push(id.clone());
         }
         let layout = view.entities(vocab::TYPE).first().and_then(|of| layouts.get(*of));
-        let page = entity_page(workspace, store, &behaviours, &pages, &wikis, section, layout, view, path, columns.get(id), &resolve)?;
+        let page = entity_page(workspace, store, &behaviours, &meanings, &pages, &wikis, section, layout, view, path, columns.get(id), &resolve)?;
         files.insert(path.clone(), page);
     }
 
@@ -395,6 +397,7 @@ fn entity_page(
     workspace: &Workspace,
     store: &dyn Store,
     behaviours: &Behaviours,
+    meanings: &Meanings,
     pages: &Pages,
     wikis: &BTreeSet<String>,
     section: &Section,
@@ -415,6 +418,25 @@ fn entity_page(
     out.push_str("\n\n");
     if let Some(definition) = view.property(vocab::DEFINITION).filter(|p| p.conflict.is_none()).and_then(|p| p.values.first()) {
         out.push_str(&format!("{} {}\n\n", pages.object(&definition.object, path), cite(definition)));
+    }
+
+    let words: Vec<String> = meanings.words_of(id).map(|word| pages.link(word, path)).collect();
+    if !words.is_empty() {
+        out.push_str(&format!("One meaning of {}.\n\n", words.join(", ")));
+    }
+    if let Some(word) = meanings.words().get(id) {
+        let here = match word.choice.meaning() {
+            Some(meaning) => format!("Here it means {}: {}.", pages.link(meaning, path), word.choice.why()),
+            None => "Nobody has chosen what it means here, so say which one you mean.".to_string(),
+        };
+        out.push_str(&format!("## Meanings\n\nTeams use this word for different things. {here}\n\n"));
+        for meaning in meanings.described(workspace, store, id)? {
+            let definition = meaning.definition.map(|d| format!(": {}{}", inline(&d), instruction_marker(&d))).unwrap_or_default();
+            let counted: Vec<String> = meaning.counted_by.iter().map(|by| pages.link(by, path)).collect();
+            let counted = if counted.is_empty() { String::new() } else { format!(" Counted by {}.", counted.join(", ")) };
+            out.push_str(&format!("- {}{definition}{counted}\n", pages.link(&meaning.id, path)));
+        }
+        out.push('\n');
     }
 
     // What a layout arranges: (predicate, value), as the view orders them.
@@ -455,7 +477,12 @@ fn entity_page(
     let mut referenced_by = Vec::new();
     let mut background = Vec::new();
     for edge in store.edges_at(id, &workspace.now())? {
-        if edge.object != *id || edge.subject == *id || edge.predicate == vocab::TYPE || behaviours.targets(&edge.predicate) {
+        if edge.object != *id
+            || edge.subject == *id
+            || edge.predicate == vocab::TYPE
+            || behaviours.targets(&edge.predicate)
+            || behaviours.meanings().any(|m| m.of == edge.predicate)
+        {
             continue;
         }
         // A statement can lose to another source's; it holds only if the other

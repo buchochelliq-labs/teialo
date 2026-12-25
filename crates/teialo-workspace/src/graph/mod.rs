@@ -65,9 +65,10 @@ use crate::config::ResolutionConfig;
 use crate::digest::DigestOptions;
 pub use crate::evidence::{Basis, Cited, CodeState, Evidence, Excerpt};
 use crate::issues::{self, Scope};
+use crate::meanings::{Meanings, WordMeanings};
 pub use crate::proposals::{Proposal, ProposalRequest};
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
-use crate::{SourceRole, add, compact, evidence, proposals, wiki};
+use crate::{SourceRole, add, compact, evidence, meanings, proposals, wiki};
 
 mod overview;
 mod path;
@@ -189,6 +190,7 @@ pub struct GraphBuilder {
     resolution: ResolutionConfig,
     store: Box<dyn Store>,
     clock: Option<String>,
+    meanings: BTreeMap<String, String>,
 }
 
 impl GraphBuilder {
@@ -230,6 +232,13 @@ impl GraphBuilder {
         self
     }
 
+    /// What a word means to this team, where it has several meanings: see
+    /// [`crate::meanings`]. Without it, the shared default is used.
+    pub fn meaning(mut self, word: impl Into<String>, meaning: impl Into<String>) -> Self {
+        self.meanings.insert(word.into(), meaning.into());
+        self
+    }
+
     /// Keep the records in `store`, not in memory.
     pub fn store(mut self, store: impl Store + 'static) -> Self {
         self.store = Box::new(store);
@@ -238,7 +247,8 @@ impl GraphBuilder {
 
     /// The graph, still empty: [`Graph::sync`] fetches the sources.
     pub fn build(self) -> Result<Graph> {
-        let workspace = Workspace::hosted(self.resolution, self.sources)?;
+        let mut workspace = Workspace::hosted(self.resolution, self.sources)?;
+        workspace.meanings = self.meanings;
         let workspace = match self.clock {
             Some(time) => workspace.at(time),
             None => workspace,
@@ -451,6 +461,13 @@ pub struct EntityResponse {
     /// those that affected it at `as_of`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_issues: Vec<String>,
+    /// What a word means here, when the entity is one that teams count
+    /// differently, one of its meanings, or related to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meanings: Vec<WordMeanings>,
+    /// The entity counts more than one meaning of a word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mixed_meanings: Vec<String>,
     /// The team's standards and decisions that apply everywhere (no
     /// `applies_to`): they bind every model, this one included.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -538,6 +555,12 @@ pub struct ContextResponse {
     /// unless `known_issues: all` was asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_issues: Vec<String>,
+    /// Words above that teams count differently: what each means here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meanings: Vec<WordMeanings>,
+    /// Where the entities above count different meanings of one word: tell the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mixed_meanings: Vec<String>,
     /// The team's standards and decisions that apply everywhere (no
     /// `applies_to`), unless already among the entities above. They bind every
     /// model, so they come with every answer, as in the digest.
@@ -556,7 +579,13 @@ impl Graph {
     /// A graph over a host's own sources, kept in memory unless
     /// [`GraphBuilder::store`] says otherwise. It touches no file.
     pub fn builder() -> GraphBuilder {
-        GraphBuilder { sources: Vec::new(), resolution: ResolutionConfig::default(), store: Box::new(MemoryStore::new()), clock: None }
+        GraphBuilder {
+            sources: Vec::new(),
+            resolution: ResolutionConfig::default(),
+            store: Box::new(MemoryStore::new()),
+            clock: None,
+            meanings: BTreeMap::new(),
+        }
     }
 
     /// The graph of a workspace directory, with the workspace's own store.
@@ -791,6 +820,24 @@ impl Graph {
         add::remove(&self.shared.workspace, &mut **self.change()?, subject, predicate, object).map_err(invalid_request)
     }
 
+    /// The words teams count differently, with what each means here.
+    pub fn meanings(&self) -> Result<Vec<WordMeanings>> {
+        self.read(|ws, store| {
+            let meanings = Meanings::load(ws, store, &Behaviours::load(ws, store)?, &ws.now())?;
+            let mut out = Vec::new();
+            for word in meanings.words().keys() {
+                out.extend(meanings.explain(ws, store, word)?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// A person says what `word` means to this team; `None` goes back to the
+    /// shared default. Gives the file that changed, to commit.
+    pub fn choose_meaning(&self, word: &str, meaning: Option<&str>) -> Result<String> {
+        meanings::choose(&self.shared.workspace, &**self.change()?, word, meaning).map_err(invalid_request)
+    }
+
     /// A person rejects a proposal.
     pub fn reject_proposal(&self, digest: &str) -> Result<()> {
         proposals::reject(&**self.change()?, digest).map_err(invalid_request)
@@ -919,6 +966,7 @@ impl Graph {
         self.read(|ws, store| {
             let candidates = store.search(&req.query, limit * 5)?;
             let behaviours = Behaviours::load(ws, store)?;
+            let meanings = Meanings::load(ws, store, &behaviours, &ws.now())?;
             let mut hits = Vec::new();
             for candidate in candidates {
                 let view = Self::resolve(ws, store, &candidate.id, None)?;
@@ -928,7 +976,11 @@ impl Graph {
                 }
                 hits.push(SearchHit {
                     label: view.text(vocab::LABEL).filter(|l| *l != candidate.id).map(str::to_string),
-                    summary: compact::summary(&view, &behaviours),
+                    // What a word means here comes first: a long summary is cut by hosts.
+                    summary: match (meanings.note(&candidate.id), compact::summary(&view, &behaviours)) {
+                        (Some(note), Some(summary)) => Some(format!("{note}; {summary}")),
+                        (note, summary) => note.or(summary),
+                    },
                     has_unresolved_conflict: view.has_unresolved_conflict(),
                     score: candidate.score,
                     id: candidate.id,
@@ -960,6 +1012,21 @@ impl Graph {
                 .filter(|p| p.conflict.as_ref().is_some_and(|c| c.status == teialo_core::ConflictStatus::Unresolved))
                 .map(|p| p.predicate.clone())
                 .collect();
+            let now = req.as_of.clone().unwrap_or_else(|| ws.now());
+            let words = Meanings::load(ws, store, &Behaviours::load(ws, store)?, &now)?;
+            // The word itself, those it is a meaning of, and those it is about.
+            let mut about: BTreeSet<String> = words.words_of(&req.id).map(str::to_string).collect();
+            if !words.words().is_empty() {
+                about.insert(req.id.clone());
+                for edge in store.edges_at(&req.id, &now)?.into_iter().filter(|e| e.subject == req.id) {
+                    about.extend(words.words_of(&edge.object).map(str::to_string));
+                    about.insert(edge.object);
+                }
+            }
+            let mut meanings = Vec::new();
+            for word in &about {
+                meanings.extend(words.explain(ws, store, word)?);
+            }
             let suggestions = if found { Vec::new() } else { store.search(&req.id, 5)?.into_iter().map(|h| h.id).collect() };
             let mut response = EntityResponse {
                 found,
@@ -969,6 +1036,8 @@ impl Graph {
                 facts: Vec::new(),
                 entity: None,
                 known_issues,
+                meanings,
+                mixed_meanings: words.mixed([req.id.as_str()]),
                 team_standards: if found {
                     overview::team_wide_standards(ws, store, req.as_of.clone())?.into_iter().filter(|(id, _)| *id != req.id).map(|(_, line)| line).collect()
                 } else {
@@ -1047,6 +1116,9 @@ impl Graph {
                 background_seeds.extend(articles.into_iter().take(1));
             }
             seeds.extend(background_seeds);
+            // Asking about a word is asking about what it means here.
+            let words = Meanings::load(ws, store, &behaviours, &ws.now())?;
+            seeds = seeds.into_iter().flat_map(|id| { let meaning = words.words().get(&id).and_then(|w| w.choice.meaning()).map(str::to_string); [Some(id), meaning] }).flatten().collect();
             let mut order: Vec<String> = Vec::new();
             for seed in seeds {
                 if !order.contains(&seed) {
@@ -1073,7 +1145,10 @@ impl Graph {
                     for edge in store.edges_at(node, &now)? {
                         // Known issues reach an entity through `affects`; they are
                         // listed under `known_issues`, which leaves out fixed ones.
-                        if edge.predicate == vocab::TYPE || (behaviours.targets(&edge.predicate) && edge.object == *node) {
+                        // A word's meanings are under `meanings`; following them all
+                        // would bring in what the other teams count.
+                        let other_meaning = edge.object == *node && !order.contains(&edge.subject) && behaviours.meanings().any(|m| m.of == edge.predicate);
+                        if edge.predicate == vocab::TYPE || other_meaning || (behaviours.targets(&edge.predicate) && edge.object == *node) {
                             continue;
                         }
                         let qualifiers = serde_json::to_string(&edge.qualifiers)?;
@@ -1154,8 +1229,19 @@ impl Graph {
             // reserved here; one whose entity ends up in the answer is dropped
             // from this list afterwards, never before the budget is applied.
             let all_standards = overview::team_wide_standards(ws, store, None)?;
-            let mut used: usize =
-                known_issues.iter().chain(all_standards.iter().map(|(_, line)| line)).map(|line| line.len() + 3).sum();
+            let mut meanings = Vec::new();
+            let mut explained: BTreeSet<&str> = BTreeSet::new();
+            for id in &order {
+                for word in std::iter::once(id.as_str()).chain(words.words_of(id)) {
+                    if explained.insert(word) {
+                        meanings.extend(words.explain(ws, store, word)?);
+                    }
+                }
+            }
+            let mixed_meanings = words.mixed(order.iter().map(String::as_str));
+            let about_words = serde_json::to_string(&meanings)?.len() + serde_json::to_string(&mixed_meanings)?.len();
+            let mut used: usize = about_words +
+                known_issues.iter().chain(all_standards.iter().map(|(_, line)| line)).map(|line| line.len() + 3).sum::<usize>();
             let mut entities = Vec::new();
             let mut skipped_entities = 0;
             // A concise answer keeps what the question names whole and shortens
@@ -1219,7 +1305,7 @@ impl Graph {
             }
             let team_standards: Vec<String> =
                 all_standards.into_iter().filter(|(id, _)| !entities.iter().any(|e| e.id == *id)).map(|(_, line)| line).collect();
-            Ok(ContextResponse { entities, relationships, paths, known_issues, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into() })
+            Ok(ContextResponse { entities, relationships, paths, known_issues, meanings, mixed_meanings, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into() })
         })
     }
 

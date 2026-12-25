@@ -157,6 +157,18 @@ async function thingPage(id) {
     list: (rows, l) => some(rows, (f) => h('li', { class: 'row' }, h('span', { class: 'soft' }, f.label), h('span', {}, value(f)), state(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate)), (items) => h('ul', { class: 'list' }, items)),
   };
 
+  // A word that teams count differently: every meaning, and this team's choice.
+  const choose = (meaning, done) => act(async () => { await api('meaning', { word: x.id, meaning }); await refresh(done + ' Commit the pack to share it.'); });
+  const word = x.word && h('section', { class: 'panel' },
+    h('h2', {}, 'What this means'),
+    h('p', {}, { team: 'Teams use this word for different things. Your team has chosen one, and agents use it.', shared: 'Teams use this word for different things. Your team has not chosen, so agents use the shared default.', nobody: 'Teams use this word for different things, and nobody has chosen one for your team. Agents will ask which one you mean.' }[x.word.by]),
+    h('ul', { class: 'list' }, x.word.options.map((m) => h('li', { class: 'meaning' },
+      h('div', { class: 'row' }, thingLink(m.id, m.label), m.id === x.word.chosen && h('span', { class: 'chip good' }, x.word.by === 'team' ? 'Your team uses this' : 'Shared default'),
+        home.writes_to && !(m.id === x.word.chosen && x.word.by === 'team') && h('button', { class: 'small', 'aria-label': 'Use this meaning: ' + m.label, onclick: choose(m.id, `Your team now uses “${m.label}”.`) }, 'Use this one')),
+      m.about && h('p', {}, m.about), m.instructions && h('p', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.'),
+      m.counted_by.length > 0 && h('p', { class: 'soft' }, 'Counted by ', m.counted_by.flatMap((c, i) => [i ? ', ' : '', thingLink(c.id, c.label)]))))),
+    home.writes_to && x.word.by === 'team' && h('div', {}, h('button', { onclick: choose(null, 'Your team’s choice is removed.') }, 'Remove your team’s choice')));
+
   const body = h('div', {});
   body.style.cssText = 'display:flex;flex-direction:column;gap:32px';
   const editor = h('div', {});
@@ -207,7 +219,9 @@ async function thingPage(id) {
       home.writes_to && h('a', { href: '#/add/' + encodeURIComponent(x.id) }, 'Add facts about this'),
       home.writes_to && kind && h('button', { onclick: () => { editing = !editing; drawAll(); } }, 'Arrange this page')),
     lead && h('div', { class: 'row' }, h('p', { class: 'lead' }, value(lead)), layout.sources && h('span', { class: 'soft' }, said(lead)), layout.authority && sure(lead), undo(lead, 'onto:definition')),
-    editor, body,
+    x.meaning_of.length > 0 && h('p', {}, 'One meaning of ', x.meaning_of.flatMap((w, i) => [i ? ', ' : '', thingLink(w.id, w.label)]), '.'),
+    x.mixed.length > 0 && h('p', { class: 'warn' }, x.mixed.join(' ')),
+    word, editor, body,
   ];
 }
 

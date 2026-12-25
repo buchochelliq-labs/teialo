@@ -22,6 +22,7 @@ use teialo_store::{ProposalStatus, Store};
 
 use crate::behaviours::{Behaviours, Place};
 use crate::issues::{self, Scope};
+use crate::meanings::Meanings;
 use crate::proposals;
 use crate::workspace::{Result, Workspace};
 
@@ -140,7 +141,7 @@ impl Renderer<'_> {
         format!("  - ⚠ sources disagree on {predicate}: {} ({status})\n", candidates.join(" vs "))
     }
 
-    fn entity(&self, view: &EntityView) -> String {
+    fn entity(&self, view: &EntityView, meanings: &Meanings) -> String {
         let label = view.text(vocab::LABEL);
         let mut out = match label {
             Some(label) if label != view.id => format!("- **{label}** `{}`", view.id),
@@ -151,6 +152,9 @@ impl Renderer<'_> {
             out.push_str(&format!(": {text} {}{}", cite(definition), crate::compact::instruction_marker(&text)));
         }
         out.push('\n');
+        if let Some(note) = meanings.note(&view.id) {
+            out.push_str(&format!("  - {note}\n"));
+        }
         let aliases: Vec<String> = view.property(vocab::ALIAS).map(|p| p.values.iter().map(|v| object(&v.object)).collect()).unwrap_or_default();
         if !aliases.is_empty() {
             out.push_str(&format!("  - also called: {}\n", aliases.join(", ")));
@@ -192,6 +196,8 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     let renderer = Renderer { team: &team };
     let behaviours = Behaviours::load(workspace, store)?;
 
+    let meanings = Meanings::load(workspace, store, &behaviours, &now)?;
+
     let mut entries: Vec<(Place, String)> = Vec::new();
     let scope = if options.fixed_issues { Scope::All } else { Scope::Current(now) };
     for issue in issues::known_issues(workspace, store, None, &scope)? {
@@ -203,7 +209,7 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
         let view = resolver.resolve_entity(&subject, &records, &schema);
         let Some(section) = place_of(&behaviours, &view) else { continue };
         if renderer.worth_listing(&view) {
-            entries.push((section, renderer.entity(&view)));
+            entries.push((section, renderer.entity(&view, &meanings)));
         }
     }
     entries.sort_by_key(|(section, _)| behaviours.digest_rank(*section));
@@ -284,7 +290,7 @@ fn names_of(view: &EntityView) -> Vec<String> {
 }
 
 /// One index line: label, id and the start of the definition.
-fn index_line(view: &EntityView, definition_chars: usize) -> String {
+fn index_line(view: &EntityView, meanings: &Meanings, definition_chars: usize) -> String {
     let mut out = match view.text(vocab::LABEL) {
         // A label that only repeats the id (`fct_mrr`) is left out.
         Some(label) if label != view.id && label != short_name(&view.id) => format!("- **{label}** `{}`", view.id),
@@ -297,6 +303,9 @@ fn index_line(view: &EntityView, definition_chars: usize) -> String {
     let aliases: Vec<String> = view.property(vocab::ALIAS).map(|p| p.values.iter().take(3).map(|v| object(&v.object)).collect()).unwrap_or_default();
     if !aliases.is_empty() {
         out.push_str(&format!(" (also: {})", aliases.join(", ")));
+    }
+    if let Some(note) = meanings.note(&view.id) {
+        out.push_str(&format!(" [{note}]"));
     }
     out.push('\n');
     out
@@ -354,7 +363,7 @@ const INDEX_WIDTHS: [(usize, usize, usize); 3] = [(140, 90, 70), (100, 50, 40), 
 
 /// The index with definitions cut to `widths`, and how many lines did not fit.
 fn index_text(
-    behaviours: &Behaviours,
+    (behaviours, meanings): (&Behaviours, &Meanings),
     issues: &[issues::KnownIssue],
     views: &[(Place, EntityView)],
     pending: usize,
@@ -376,9 +385,9 @@ fn index_text(
         let Place::Section(at) = *section else { continue };
         match &behaviours.sections()[at] {
             s if s.parts => {}
-            s if s.always_on.is_some() => entries.push((IndexSection::Rules(at), index_line(view, rules))),
-            _ if first_listed == Some(at) => entries.push((IndexSection::Listed(at), index_line(view, concepts))),
-            _ => entries.push((IndexSection::Listed(at), index_line(view, assets))),
+            s if s.always_on.is_some() => entries.push((IndexSection::Rules(at), index_line(view, meanings, rules))),
+            _ if first_listed == Some(at) => entries.push((IndexSection::Listed(at), index_line(view, meanings, concepts))),
+            _ => entries.push((IndexSection::Listed(at), index_line(view, meanings, assets))),
         }
     }
     entries.sort_by_key(|(section, _)| *section);
@@ -418,6 +427,8 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
     let renderer = Renderer { team: &team };
     let behaviours = Behaviours::load(workspace, store)?;
 
+    let meanings = Meanings::load(workspace, store, &behaviours, &now)?;
+
     let scope = if options.fixed_issues { Scope::All } else { Scope::Current(now) };
     let issues = issues::known_issues(workspace, store, None, &scope)?;
     let issue_ids: BTreeSet<&str> = issues.iter().map(|i| i.id.as_str()).collect();
@@ -442,7 +453,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
     let mut out = String::new();
     for widths in INDEX_WIDTHS {
         let omitted;
-        (out, omitted) = index_text(&behaviours, &issues, &views, pending, widths, options.max_chars);
+        (out, omitted) = index_text((&behaviours, &meanings), &issues, &views, pending, widths, options.max_chars);
         if omitted == 0 {
             break;
         }
@@ -456,7 +467,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
             let mut details = String::from("\n## In full: what the question names\n\n");
             let mut left_out = 0;
             for view in named {
-                let text = renderer.entity(view);
+                let text = renderer.entity(view, &meanings);
                 if details.len() + text.len() > EXPANSION_MAX_CHARS {
                     left_out += 1;
                     continue;

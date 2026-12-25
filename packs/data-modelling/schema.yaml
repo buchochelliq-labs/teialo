@@ -7,6 +7,9 @@ behaviours:
     order: 10
     # The overview lists concepts with the assets that represent them.
     glossary: { represented_by: represents }
+    # A word that teams count differently has several meanings, each a concept
+    # of its own. No meaning wins: a team chooses, and agents say which.
+    meanings: { of: meaning_of, counted_by: counts, default: default_meaning }
   - section: Columns
     types: [Attribute]
     order: 15
@@ -89,6 +92,23 @@ predicates:
     label: relates to
     definition: A business relationship. Qualify with `cardinality` and `role`; not a foreign key.
     cardinality: many
+    range: BusinessConcept
+  - id: meaning_of
+    label: meaning of
+    definition: One of the things teams mean by a word they use differently, such as buyer for customer.
+    cardinality: many
+    range: BusinessConcept
+  - id: counts
+    label: counts
+    definition: The concept that each unit of this measure or table counts. For a word with several meanings, the meaning.
+    cardinality: many
+    range: BusinessConcept
+  - id: default_meaning
+    label: default meaning
+    definition: >-
+      The meaning a word has for a team that has not chosen one. Only a central
+      pack can set it.
+    cardinality: one
     range: BusinessConcept
   - id: places
     label: places

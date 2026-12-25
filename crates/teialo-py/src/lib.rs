@@ -253,11 +253,22 @@ impl Graph {
     /// A graph in memory from `sources`, synced unless `sync` is false.
     /// `priority` lists source ids, the one that wins a disagreement first:
     /// by default the order of `sources`. `now` fixes the graph's clock
-    /// (RFC 3339), for tests.
+    /// (RFC 3339), for tests. `meanings` says what a word with several meanings
+    /// means to this team: word id → meaning id.
     #[new]
-    #[pyo3(signature = (sources, *, priority=None, now=None, sync=true))]
-    fn new(py: Python<'_>, sources: &Bound<'_, PyAny>, priority: Option<Vec<String>>, now: Option<String>, sync: bool) -> PyResult<Self> {
+    #[pyo3(signature = (sources, *, priority=None, now=None, sync=true, meanings=None))]
+    fn new(
+        py: Python<'_>,
+        sources: &Bound<'_, PyAny>,
+        priority: Option<Vec<String>>,
+        now: Option<String>,
+        sync: bool,
+        meanings: Option<BTreeMap<String, String>>,
+    ) -> PyResult<Self> {
         let mut builder = Inner::builder();
+        for (word, meaning) in meanings.unwrap_or_default() {
+            builder = builder.meaning(word, meaning);
+        }
         let mut order = Vec::new();
         for given in sources.try_iter()? {
             let source = source(&given?)?;
@@ -493,6 +504,19 @@ impl Graph {
     #[pyo3(signature = (digest, accepted_by, *, value=None))]
     fn accept_proposal(&self, py: Python<'_>, digest: String, accepted_by: String, value: Option<String>) -> PyResult<String> {
         self.ask(py, move |graph| graph.accept_corrected(&digest, &accepted_by, value.as_deref()))
+    }
+
+    /// The words teams count differently: what each means here, why, and every
+    /// other meaning.
+    fn meanings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        answer(py, &self.ask(py, |graph| graph.meanings())?)
+    }
+
+    /// Say what `word` means to this team, in the workspace's pack; `None`
+    /// goes back to the shared default. Returns the file that changed.
+    #[pyo3(signature = (word, meaning))]
+    fn choose_meaning(&self, py: Python<'_>, word: String, meaning: Option<String>) -> PyResult<String> {
+        self.ask(py, |graph| graph.choose_meaning(&word, meaning.as_deref()))
     }
 
     /// The recorded facts that cite code, and what became of that code.

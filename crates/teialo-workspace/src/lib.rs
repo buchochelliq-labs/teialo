@@ -15,6 +15,7 @@ pub mod kinds;
 pub mod layouts;
 pub mod local;
 pub mod lock;
+pub mod meanings;
 pub mod pack;
 pub mod proposals;
 pub mod wiki;

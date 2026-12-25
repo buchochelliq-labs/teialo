@@ -17,6 +17,7 @@ use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Completeness, Neighborhood, SourceState};
 use teialo_workspace::compact;
 use teialo_workspace::graph::{Basis, Cited, CodeState, Excerpt, PlannedFact};
+use teialo_workspace::meanings::WordMeanings;
 use teialo_workspace::proposals::ProposalRequest;
 
 /// The console for standard output, when a person is reading it.
@@ -180,6 +181,20 @@ pub fn search(hits: &[(String, Option<String>, f64)]) -> Table {
     let mut rows = table(&[("Entity", Column::Text), ("What it says", Column::Text), ("Score", Column::Number)]);
     for (id, summary, score) in hits {
         rows.add_row_text(vec![text(id, "bold cyan"), text(summary.as_deref().unwrap_or_default(), ""), text(&format!("{score:.2}"), "dim")]);
+    }
+    rows
+}
+
+/// `teialo meanings`: each word, who chose, and every meaning.
+pub fn meanings(words: &[WordMeanings]) -> Table {
+    let mut rows = table(&[("Word", Column::Text), ("", Column::Short), ("What it can mean", Column::Text)]);
+    for word in words {
+        let style = if word.chosen.is_some() { "dim" } else { "yellow" };
+        rows.add_row_text(vec![text(&word.word, "bold cyan"), Text::new(""), text(&word.why, style)]);
+        for meaning in &word.meanings {
+            let (mark, style) = if word.is_chosen(meaning) { ("✓", "bold") } else { ("", "") };
+            rows.add_row_text(vec![Text::new(""), text(mark, "green"), text(meaning, style)]);
+        }
     }
     rows
 }
