@@ -8,8 +8,9 @@ use serde_json::json;
 use teialo_testkit::fixture::ods_available;
 use teialo_testkit::{Fixture, Session};
 
-/// 9,040 characters before #64 (eight tools); 8,417 after it.
-const MAX_TOOL_CHARS: usize = 8_500;
+/// 9,040 characters before #64 (eight tools); 8,417 after it; 9,110 with evidence
+/// from code and `ontology_evidence` (#58).
+const MAX_TOOL_CHARS: usize = 9_200;
 
 #[tokio::test]
 async fn the_tool_list_is_short() {
@@ -19,7 +20,19 @@ async fn the_tool_list_is_short() {
     let mut names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
     names.sort();
     // ontology_path stays one release as a deprecated alias of ontology_context's paths.
-    assert_eq!(names, ["ontology_context", "ontology_entity", "ontology_overview", "ontology_path", "ontology_propose", "ontology_search", "ontology_status"]);
+    assert_eq!(
+        names,
+        [
+            "ontology_context",
+            "ontology_entity",
+            "ontology_evidence",
+            "ontology_overview",
+            "ontology_path",
+            "ontology_propose",
+            "ontology_search",
+            "ontology_status"
+        ]
+    );
     let seen = |t: &rmcp::model::Tool| t.name.len() + t.description.as_deref().map_or(0, str::len) + serde_json::to_string(&t.input_schema).unwrap().len();
     let size: usize = tools.iter().map(seen).sum::<usize>() + session.instructions().unwrap_or_default().len();
     assert!(size <= MAX_TOOL_CHARS, "the tool list grew to {size} characters");

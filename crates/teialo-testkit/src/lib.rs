@@ -36,6 +36,8 @@ pub mod agent;
 pub mod calibration;
 #[cfg(feature = "llm")]
 pub mod claude_code;
+#[cfg(feature = "sessions")]
+pub mod derive;
 #[cfg(feature = "llm")]
 pub mod eval;
 #[cfg(feature = "llm")]

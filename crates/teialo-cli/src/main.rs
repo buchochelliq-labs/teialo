@@ -107,6 +107,19 @@ enum Command {
     ///
     /// teialo add "Refund policy" "Applies to" "Orders under 30 days old" --kind Policy
     Add(add::Args),
+    /// Check that the code behind recorded facts is still what a person confirmed.
+    /// Exits with 1 when some of it changed.
+    Check {
+        /// You looked, and this fact still holds: its id, as listed.
+        #[arg(long, value_name = "ID")]
+        confirm: Option<String>,
+        /// Where the code is now, e.g. 12-18, if not on the lines it was on.
+        #[arg(long, requires = "confirm")]
+        lines: Option<String>,
+        /// Your name, recorded with a confirmed fact (defaults to git user.name).
+        #[arg(long, requires = "confirm")]
+        by: Option<String>,
+    },
     /// Review proposals made by agents.
     Proposals {
         #[command(subcommand)]
@@ -176,6 +189,9 @@ enum ProposalAction {
         /// Reviewer name recorded with the claim (defaults to git user.name).
         #[arg(long)]
         by: Option<String>,
+        /// Record this value instead of the proposed one.
+        #[arg(long)]
+        value: Option<String>,
     },
     /// Reject a proposal.
     Reject { digest: String },
@@ -278,7 +294,38 @@ fn note(text: &str) {
 /// The proposals waiting for a decision, each with what the ontology says now.
 fn pending(graph: &Graph) -> Result<Vec<ui::Pending>> {
     let pending = graph.pending_proposals()?.into_iter();
-    Ok(pending.map(|p| ui::Pending { digest: p.digest, request: p.request, current: p.current, warnings: p.warnings }).collect())
+    Ok(pending.map(|p| ui::Pending { digest: p.digest, request: p.request, current: p.current, warnings: p.warnings, code: p.code }).collect())
+}
+
+/// `teialo check`: which facts to look at again.
+fn check(graph: &Graph) -> Result<ExitCode> {
+    use teialo_workspace::{compact, evidence::CodeState};
+    let cited = graph.cited()?;
+    let again: Vec<_> = cited.iter().filter(|c| c.needs_a_look()).collect();
+    let unseen = cited.iter().filter(|c| c.code.iter().any(|e| e.state == CodeState::NoCopy)).count();
+    if unseen > 0 {
+        note(&format!("{unseen} cite definitions this machine has no copy of, so they were not checked."));
+    }
+    if again.is_empty() {
+        done(&format!("{} recorded facts cite code, and none of it needs another look.", cited.len()));
+        return Ok(ExitCode::SUCCESS);
+    }
+    match ui::stdout() {
+        Some(console) => ui::print(&console, ui::cited(&again)),
+        None => {
+            for fact in &again {
+                let value = compact::object(&fact.object).replace('\n', " ");
+                println!("{}\n  {} {} {value}", fact.id.as_deref().unwrap_or("-"), fact.subject, compact::predicate(&fact.predicate));
+                fact.code.iter().for_each(|code| println!("  code: {}", ui::place(code)));
+            }
+        }
+    }
+    note(&format!(
+        "{} of {} to look at again. If a fact still holds: `teialo check --confirm <id>` (add `--lines` if it moved). If not, change it in accepted.yaml.",
+        again.len(),
+        cited.len()
+    ));
+    Ok(ExitCode::FAILURE)
 }
 
 /// `teialo proposals review`: the screen, then what is left to do.
@@ -296,9 +343,9 @@ fn review(graph: Graph, by: Option<String>) -> Result<()> {
     let decided = log.clone();
     let decide = move |digest: &str, decision: review::Decision| -> Result<()> {
         match decision {
-            review::Decision::Accept => {
+            review::Decision::Accept(value) => {
                 // Asked for here, so a missing name does not stop a rejection.
-                let path = graph.accept_proposal(digest, &reviewer(by.clone())?)?;
+                let path = graph.accept_corrected(digest, &reviewer(by.clone())?, value.as_deref())?;
                 decided.borrow_mut().0.push(path);
             }
             review::Decision::Reject => {
@@ -460,6 +507,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
             None => note(&format!("`{source}` runs no command from teialo.toml; nothing to trust.")),
         },
+        Command::Check { confirm: Some(id), lines, by } => {
+            let path = graph.confirm_cited(&id, &reviewer(by)?, lines.as_deref())?;
+            done(&format!("Confirmed. Review and commit {path}."));
+        }
+        Command::Check { confirm: None, .. } => return check(&graph),
         Command::Proposals { action } => match action {
             ProposalAction::Review { by } => review(graph, by)?,
             ProposalAction::List => {
@@ -467,7 +519,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                     ui::print(&console, ui::proposals(&pending(&graph)?));
                     return Ok(ExitCode::SUCCESS);
                 }
-                for ui::Pending { digest, request, warnings, .. } in pending(&graph)? {
+                for ui::Pending { digest, request, warnings, code, .. } in pending(&graph)? {
                     println!(
                         "{digest}\n  {} {} {}\n  rationale: {}",
                         request.subject,
@@ -475,13 +527,16 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                         serde_json::to_string(&request.object)?,
                         request.rationale
                     );
+                    for code in &code {
+                        println!("  code: {}", ui::place(code));
+                    }
                     for warning in warnings {
                         println!("  warning: {warning}");
                     }
                 }
             }
-            ProposalAction::Accept { digest, by } => {
-                let path = graph.accept_proposal(&digest, &reviewer(by)?)?;
+            ProposalAction::Accept { digest, by, value } => {
+                let path = graph.accept_corrected(&digest, &reviewer(by)?, value.as_deref())?;
                 done(&format!("Accepted. Review and commit {path}."));
             }
             ProposalAction::Reject { digest } => {

@@ -159,7 +159,7 @@ impl Session {
     pub fn human_accepts(&mut self, digest: &str, by: &str) -> Result<String> {
         let workspace = fixture::load(&self.root, self.memory.clone())?;
         let mut store = workspace.open_store()?;
-        let path = proposals::accept(&workspace, &mut store, digest, by)?;
+        let path = proposals::accept(&workspace, &mut store, digest, by, None)?;
         self.transcript.events.push(Event::HumanAction { action: "accept".into(), detail: json!({ "digest": digest, "by": by }) });
         Ok(path)
     }

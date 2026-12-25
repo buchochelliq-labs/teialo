@@ -15,6 +15,7 @@ pub type ClaimId = String;
 /// in every format (YAML libraries would otherwise use `!tags`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(into = "ObjectRepr", try_from = "ObjectRepr")]
+#[schemars(description = "Exactly one of the two.")]
 pub enum Object {
     Literal(serde_json::Value),
     Entity(String),
@@ -80,6 +81,7 @@ impl Object {
 /// which lives in [`Provenance`]). Together they make claims bi-temporal.
 /// Bounds are ISO-8601 strings; `until` is exclusive.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(description = "ISO-8601; `until` is exclusive.")]
 pub struct Validity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,

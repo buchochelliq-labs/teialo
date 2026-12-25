@@ -7,6 +7,7 @@ pub mod command;
 pub mod compact;
 pub mod config;
 pub mod digest;
+pub mod evidence;
 pub mod git;
 pub mod graph;
 pub mod issues;

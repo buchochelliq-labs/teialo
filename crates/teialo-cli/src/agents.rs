@@ -21,6 +21,7 @@ pub const DIGEST_PATH: &str = ".teialo/context.md";
 // published package carries them (crates.io packages only the crate's directory).
 // tests/assets.rs fails when a copy drifts from its source.
 const GROUNDING_SKILL: &str = include_str!("../assets/skills/ontology-grounding/SKILL.md");
+const DERIVE_SKILL: &str = include_str!("../assets/skills/derive-facts/SKILL.md");
 const STENO_SKILL: &str = include_str!("../assets/skills/steno/SKILL.md");
 const MODELLING_AGENT: &str = include_str!("../assets/agents/ontology-modelling.agent.md");
 
@@ -88,7 +89,7 @@ impl Extension {
         if file.name.is_empty() || !file.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
             bail!("extension {}: name `{}` must be lowercase ASCII letters, digits or -", path.display(), file.name);
         }
-        if ["ontology-grounding", "steno"].contains(&file.name.as_str()) || file.mcp_servers.contains_key("teialo") {
+        if ["ontology-grounding", "derive-facts", "steno"].contains(&file.name.as_str()) || file.mcp_servers.contains_key("teialo") {
             bail!("extension {}: it cannot replace Teialo's own skills or MCP server", path.display());
         }
         if file.instructions.contains("<!-- teialo:") {
@@ -185,7 +186,7 @@ fn instructions_with_servers(extension: &Extension) -> String {
 
 /// Teialo's skills and the extensions', under `dir`; returns the files written.
 fn write_skills(root: &Path, dir: &str, extensions: &[Extension]) -> Result<Vec<String>> {
-    let own = [("ontology-grounding", GROUNDING_SKILL), ("steno", STENO_SKILL)];
+    let own = [("ontology-grounding", GROUNDING_SKILL), ("derive-facts", DERIVE_SKILL), ("steno", STENO_SKILL)];
     let added = extensions.iter().filter_map(|e| Some((e.name.as_str(), e.skill.as_deref()?)));
     own.into_iter()
         .chain(added)

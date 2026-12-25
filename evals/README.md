@@ -53,6 +53,20 @@ project and no data-modelling types (services, decisions and risks, from
 `packs/software-architecture`). They run with the ontology's tools only
 (`conditions: [ontology_only]`), so they need nothing else installed.
 
+## Facts read from code
+
+`teialo-derive` runs the skill `derive-facts` once with Claude Code on
+`fixtures/derive`, whose `expected.yaml` lists what a careful reader finds, two
+misleading comments and a planted password. It prints what was found, missed and
+wrong, and what a person has to judge; then reads the same code again, which
+should suggest nothing new. It costs money, so CI does not run it: CI checks the
+rules with a scripted agent (`crates/teialo-testkit/tests/derive.rs`).
+
+```sh
+cargo build --bin teialo
+TEIALO_BIN=$PWD/target/debug/teialo cargo run -p teialo-testkit --features sessions --bin teialo-derive
+```
+
 ## Format
 
 ```yaml

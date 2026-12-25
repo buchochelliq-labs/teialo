@@ -66,6 +66,7 @@ fn pending_proposals_are_listed_even_for_definitions() {
         qualifiers: Default::default(),
         valid: Default::default(),
         rationale: "Agreed in a modelling session.".into(),
+        evidence: Vec::new(),
     };
     prepare(&workspace, &store, request, None).unwrap();
     let text = render(&workspace, &store, &DigestOptions::default()).unwrap();
@@ -88,6 +89,7 @@ fn proposals_point_to_the_declared_vocabulary() {
         qualifiers: Default::default(),
         valid: Default::default(),
         rationale: "Stated by the owner.".into(),
+        evidence: Vec::new(),
     };
     // The predicates a pilot run invented for one rule.
     for invented in ["at_risk_threshold", "business_rule"] {

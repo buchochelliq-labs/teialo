@@ -227,6 +227,24 @@ def test_a_proposal_waits_for_a_person(tmp_path):
     assert cases.value(MATTER, "judge") == "Master Lee"
 
 
+def test_a_fact_read_in_code_keeps_its_lines(tmp_path):
+    cases = workspace(tmp_path)
+    code = tmp_path / "fees.sql"
+    code.write_text("select *\nfrom fees\nwhere not waived\n")
+    here = [{"file": "fees.sql", "lines": "3", "basis": "stated"}]
+    proposal = cases.propose(MATTER, "fee_rule", value="Waived fees are left out.", rationale="The filter leaves them out.", evidence=here)
+    (pending,) = cases.pending_proposals()
+    assert pending["code"][0]["text"] == ["where not waived"] and pending["code"][0]["state"] == "unchanged"
+    cases.accept_proposal(proposal["digest"], "a.clerk", value="Fees that were waived are left out.")
+    assert cases.value(MATTER, "fee_rule") == "Fees that were waived are left out."
+
+    code.write_text("select *\nfrom fees\nwhere not waived and paid\n")
+    (fact,) = cases.cited()
+    assert fact["code"][0]["state"] == "changed"
+    cases.confirm_cited(fact["id"], "a.clerk")
+    assert cases.cited()[0]["code"][0]["state"] == "unchanged"
+
+
 def test_a_graph_in_memory_has_nowhere_to_write_a_proposal():
     with pytest.raises(teialo.TeialoError, match="no repository-layer pack source"):
         teialo.Graph([firm()]).propose(MATTER, "court", value="Commercial Court", rationale="The clerk said so.")

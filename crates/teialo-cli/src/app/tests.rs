@@ -16,6 +16,8 @@ entities:
 
 struct Server {
     port: u16,
+    /// The same graph, as an agent's process would hold it.
+    graph: Graph,
     dir: tempfile::TempDir,
     _runtime: tokio::runtime::Runtime,
 }
@@ -26,7 +28,9 @@ impl Server {
         std::fs::write(dir.path().join("teialo.toml"), "[[source]]\nid = \"repo\"\nlayer = \"repository\"\nkind = \"pack\"\npath = \".ontology\"\n").unwrap();
         std::fs::create_dir(dir.path().join(".ontology")).unwrap();
         std::fs::write(dir.path().join(".ontology/pack.yaml"), PACK).unwrap();
-        let graph = Graph::new(Workspace::load(dir.path()).unwrap(), MemoryStore::new());
+        let store = MemoryStore::new();
+        let open = || Graph::new(Workspace::load(dir.path()).unwrap(), store.clone());
+        let (graph, agents) = (open(), open());
         graph.sync(&Default::default()).unwrap();
         graph
             .propose(ProposalRequest {
@@ -36,13 +40,14 @@ impl Server {
                 qualifiers: Default::default(),
                 valid: Default::default(),
                 rationale: "It was said".into(),
+                evidence: Vec::new(),
             })
             .unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let port = listener.local_addr().unwrap().port();
         runtime.spawn(async move { axum::serve(listener, router(graph, "Ada".into(), "k3y".into(), port)).await });
-        Self { port, dir, _runtime: runtime }
+        Self { port, graph: agents, dir, _runtime: runtime }
     }
 
     fn send(&self, method: &str, path: &str, host: &str, key: &str, body: &str) -> (u16, String) {
@@ -130,4 +135,30 @@ fn a_layout_and_a_decision_are_kept() {
     assert_eq!(server.api("decide", Some(json!({ "digest": waiting[0]["digest"], "accept": true }))).0, 200);
     assert_eq!(server.api("proposals", None).1, json!([]));
     assert!(std::fs::read_to_string(server.dir.path().join(".ontology/accepted.yaml")).unwrap().contains("Ada"));
+}
+
+#[test]
+fn a_suggestion_read_in_code_shows_its_lines_and_can_be_corrected() {
+    let server = Server::start();
+    let code = server.dir.path().join("orders.sql");
+    std::fs::write(&code, "select *\nfrom orders\nwhere paid\n").unwrap();
+    let request = json!({
+        "subject": "concept:customer", "predicate": "rule", "object": { "literal": "Paid only" }, "rationale": "The filter keeps them",
+        "evidence": [{ "file": "orders.sql", "lines": "3", "basis": "stated" }],
+    });
+    let digest = server.graph.propose(serde_json::from_value(request).unwrap()).unwrap().digest;
+    let (_, waiting) = server.api("proposals", None);
+    let shown = waiting.as_array().unwrap().iter().find(|p| p["digest"] == json!(digest)).unwrap();
+    assert_eq!((&shown["code"][0]["text"], &shown["code"][0]["basis"], &shown["entity"]), (&json!(["where paid"]), &json!("stated"), &Json_::Null));
+    assert_eq!(server.api("decide", Some(json!({ "digest": digest, "accept": true, "value": "Only paid orders count" }))).0, 200);
+    let pack = || std::fs::read_to_string(server.dir.path().join(".ontology/accepted.yaml")).unwrap();
+    assert!(pack().contains("Only paid orders count") && pack().contains("orders.sql"));
+
+    assert_eq!(server.api("cited", None).1, json!([]));
+    std::fs::write(&code, "-- new\nselect *\nfrom orders\nwhere paid or due\n").unwrap();
+    let (_, again) = server.api("cited", None);
+    assert_eq!((&again[0]["text"], &again[0]["code"][0]["state"]), (&json!("Only paid orders count"), &json!("changed")));
+    assert_eq!(server.api("confirm", Some(json!({ "id": again[0]["id"], "lines": "4" }))).0, 200);
+    assert_eq!(server.api("cited", None).1, json!([]));
+    assert!(pack().contains("lines: '4'"));
 }

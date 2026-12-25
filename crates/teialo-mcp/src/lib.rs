@@ -12,8 +12,8 @@ use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{Json, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use teialo_store::Store;
 pub use teialo_workspace::graph::{
-    ContextRequest, ContextResponse, EntityRequest, EntityResponse, Health, OverviewRequest, OverviewResponse, Path, PathRequest, PathResponse, Proposal,
-    ProposalRequest, SearchRequest, SearchResponse, StatusResponse,
+    ContextRequest, ContextResponse, EntityRequest, EntityResponse, EvidenceRequest, EvidenceResponse, Health, OverviewRequest, OverviewResponse, Path,
+    PathRequest, PathResponse, Proposal, ProposalRequest, SearchRequest, SearchResponse, StatusResponse,
 };
 use teialo_workspace::{Graph, GraphError, Workspace};
 
@@ -103,7 +103,15 @@ impl OntologyServer {
     }
 
     #[tool(
-        description = "Prepare a pending proposal to record a fact the user stated (definition, grain, relationship, decision). Needs a rationale. Returns the patch and a digest for human review; nothing is saved until a person accepts it.",
+        description = "Facts already read from code in the named files or folders (recorded, waiting, rejected), and whether their lines changed. Call before reading code for facts.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    pub async fn ontology_evidence(&self, Parameters(req): Parameters<EvidenceRequest>) -> Result<Json<EvidenceResponse>, String> {
+        answer(self.graph.evidence(req))
+    }
+
+    #[tool(
+        description = "Prepare a pending proposal to record a fact the user stated (definition, grain, relationship, decision), or one read in code, with the lines as evidence. Needs a rationale. Returns the patch and a digest for human review; nothing is saved until a person accepts it.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     pub async fn ontology_propose(&self, Parameters(req): Parameters<ProposalRequest>) -> Result<Json<Proposal>, String> {

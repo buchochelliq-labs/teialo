@@ -390,6 +390,7 @@ pub fn plan(workspace: &Workspace, store: &dyn Store, rows: &[NewFact]) -> Resul
                 qualifiers: Default::default(),
                 valid: Default::default(),
                 rationale: String::new(),
+                evidence: Vec::new(),
             };
             proposals::check_vocabulary(store, &request)?.suggestions
         } else {
@@ -507,6 +508,7 @@ pub fn write(workspace: &Workspace, store: &mut dyn Store, rows: &[NewFact], by:
                 attributed_to: Some(by.trim().to_string()),
                 proposal: None,
                 accepted_at: None,
+                evidence: Vec::new(),
             });
         }
         Ok(())
