@@ -16,6 +16,7 @@ use rich::{Cell, ColumnOptions, Console, Justify, Overflow, Panel, Renderable, S
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Completeness, Neighborhood, SourceState};
 use teialo_workspace::compact;
+use teialo_workspace::graph::PlannedFact;
 use teialo_workspace::proposals::ProposalRequest;
 
 /// The console for standard output, when a person is reading it.
@@ -179,6 +180,23 @@ pub fn search(hits: &[(String, Option<String>, f64)]) -> Table {
     let mut rows = table(&[("Entity", Column::Text), ("What it says", Column::Text), ("Score", Column::Number)]);
     for (id, summary, score) in hits {
         rows.add_row_text(vec![text(id, "bold cyan"), text(summary.as_deref().unwrap_or_default(), ""), text(&format!("{score:.2}"), "dim")]);
+    }
+    rows
+}
+
+/// `teialo add`: what each row would record, and what to know about it first.
+pub fn planned(facts: &[PlannedFact]) -> Table {
+    let mut rows = table(&[("Thing", Column::Text), ("What it says", Column::Text), ("Value", Column::Text), ("Before you add it", Column::Text)]);
+    for (fact, notes) in facts.iter().zip(crate::add::notes(facts)) {
+        let notes = notes.into_iter().enumerate();
+        let notes = notes.flat_map(|(i, (style, note))| [text(if i == 0 { "" } else { "\n" }, ""), text(&note, style)]);
+        let notes = Text::assemble(notes, "").overflow(Overflow::Fold);
+        rows.add_row_cells(vec![
+            Cell::from(text(&fact.thing, "bold cyan")),
+            Cell::from(text(&fact.predicate_label, "")),
+            Cell::from(object(&fact.object, "")),
+            Cell::from(notes),
+        ]);
     }
     rows
 }

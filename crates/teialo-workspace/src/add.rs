@@ -21,7 +21,7 @@ use crate::workspace::{Result, SyncOptions, SyncOutcome, Workspace, WorkspaceErr
 
 /// The file in the pack that [`write()`] adds to.
 pub const FILE: &str = "added.yaml";
-const ABOUT: &str = "Facts added by people with `teialo app`. Review in version control; comments here are not kept.";
+const ABOUT: &str = "Facts added by people with `teialo add` or `teialo app`. Review in version control; comments here are not kept.";
 /// Most rows in one go.
 pub const MAX_ROWS: usize = 2_000;
 const MAX_TEXT: usize = 4_000;

@@ -170,7 +170,8 @@ and whether it can be pinned or written to. [PLUGINS.md](PLUGINS.md) is the guid
 
 `teialo wiki build <dir>` renders the store the other way: Markdown pages per
 entity (agreed, observed, inferred, disagreements, known issues, relationships,
-wiki background), each fact citing source, authority and locator. Pages carry
+wiki background), each fact citing source, authority and locator, or arranged as
+the team's layout for the type says. A layout cannot hide a disagreement. Pages carry
 `generated_by: "teialo wiki build"`; the writer only replaces its own pages and
 `wiki` sources skip them, so the output cannot be read back as evidence.
 

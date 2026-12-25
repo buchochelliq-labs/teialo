@@ -50,3 +50,47 @@ fn errors_are_plain_and_review_needs_a_terminal() {
     let error = String::from_utf8(out.stderr).unwrap();
     assert!(!out.status.success() && error.starts_with("error: `teialo proposals review` needs a terminal"), "{error}");
 }
+
+#[test]
+fn facts_are_added_from_the_command_line_and_from_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = |args: &[&str]| {
+        let out = teialo(root, args);
+        (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let one = ["add", "Refund policy", "Applies to", "Orders under 30 days old", "--kind", "Policy", "--by", "Ada"];
+    assert!(run(&["init"]).0);
+    assert!(run(&one).2.contains("run `teialo sync` first"));
+    assert!(run(&["sync"]).0);
+    let added = root.join(".ontology/added.yaml");
+
+    // Nobody can be asked here, so it only shows what it would do.
+    let (ok, shown, error) = run(&one);
+    assert!(!ok && error.contains("--yes") && !added.exists(), "{error}");
+    assert_eq!(shown, "policy:refund-policy  applies_to  Orders under 30 days old  (new Policy; new kind of thing: Policy; new kind of fact: Applies to)\n");
+    assert!(run(&[&one[..], &["--dry-run"]].concat()).0 && !added.exists());
+    let (ok, shown, _) = run(&[&one[..], &["--yes"]].concat());
+    assert!(ok && shown.ends_with("Added 1 fact to .ontology/added.yaml. Review and commit it.\n"), "{shown}");
+    assert!(std::fs::read_to_string(&added).unwrap().contains("attributed_to: Ada"));
+    assert!(run(&[&one[..], &["--yes"]].concat()).1.contains("already says all of this"));
+
+    // A mistake is named by its line, and stops the whole file.
+    let file = root.join("facts.csv");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, "thing,says,value,kind\nRefund policy,owned by,Finance,\n\nOrder,,x,Thing\n").unwrap();
+    let before = std::fs::read_to_string(&added).unwrap();
+    let (ok, _, error) = run(&["add", "--file", path, "--by", "Ada", "--yes"]);
+    assert!(!ok && error.contains("problem: line 4 ") && error.contains("nothing was added: 1 row to fix"), "{error}");
+    assert_eq!(std::fs::read_to_string(&added).unwrap(), before);
+
+    // 100 facts, two new types and three new predicates (#53).
+    let rows: String = (0..100).map(|n| format!("Item {n},{},value {n},{}\n", ["unit", "sent on", "read by"][n % 3], ["Metric", "Report"][n % 2])).collect();
+    std::fs::write(&file, rows).unwrap();
+    assert!(run(&["add", "--file", path, "--by", "Ada", "--yes"]).1.contains("Added 100 facts"));
+    assert!(run(&["search", "Item 98"]).1.contains("metric:item-98"));
+    assert!(run(&["context"]).1.contains("value 98"));
+    let wiki = root.join("wiki");
+    assert!(run(&["wiki", "build", wiki.to_str().unwrap()]).0);
+    assert!(std::fs::read_to_string(wiki.join("metric/metric-item-98.md")).unwrap().contains("value 98"));
+}

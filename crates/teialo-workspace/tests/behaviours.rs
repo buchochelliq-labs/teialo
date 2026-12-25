@@ -141,7 +141,10 @@ fn without_behaviours_nothing_is_assumed() {
     assert!(orders.known_issues.is_empty() && orders.team_standards.is_empty(), "{orders:?}");
     assert_eq!(headings(&graph.digest(&DigestOptions::default()).unwrap()), ["Other"]);
     let pages = graph.wiki_pages().unwrap();
-    assert!(pages.keys().all(|path| path == "README.md" || path.starts_with("other/")), "{:?}", pages.keys());
+    // Each type has a section of its own, and none means more than its name.
+    let folders: std::collections::BTreeSet<&str> = pages.keys().filter_map(|path| path.split_once('/')).map(|(folder, _)| folder).collect();
+    assert_eq!(folders.into_iter().collect::<Vec<_>>(), ["data-asset", "known-issue", "modelling-standard"]);
+    assert!(!pages["data-asset/model.shop.orders.md"].contains("## Open"));
 
     // A host says what they are for with claims of its own, no pack needed.
     let behaviour = |t: &str, value: serde_json::Value| Claim::literal(t, vocab::BEHAVIOUR, value);

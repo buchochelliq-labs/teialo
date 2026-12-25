@@ -179,7 +179,7 @@ pub fn is_schema_entry(view: &teialo_core::EntityView) -> bool {
         || view.property(vocab::SUMMARY).is_some()
 }
 
-fn slug(title: &str) -> String {
+pub(crate) fn slug(title: &str) -> String {
     let dashed: String = title.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     let parts: Vec<&str> = dashed.split('-').filter(|p| !p.is_empty()).collect();
     if parts.is_empty() { "section".into() } else { parts.join("-") }

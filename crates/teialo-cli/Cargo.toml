@@ -23,7 +23,7 @@ default = ["cli"]
 # The `teialo` command and the MCP server. Without it the crate is the library
 # alone, for a program that has Teialo inside it: no command-line parsing,
 # terminal drawing, async runtime or MCP.
-cli = ["sqlite", "dep:anyhow", "dep:axum", "dep:clap", "dep:getrandom", "dep:intuituive", "dep:rich", "dep:serde", "dep:serde_json", "dep:teialo-mcp", "dep:tokio", "dep:toml"]
+cli = ["sqlite", "dep:anyhow", "dep:axum", "dep:clap", "dep:csv", "dep:getrandom", "dep:intuituive", "dep:rich", "dep:serde", "dep:serde_json", "dep:teialo-mcp", "dep:tokio", "dep:toml"]
 # Keep records in SQLite; without it they are in memory, or in the host's store.
 sqlite = ["teialo-store/sqlite", "teialo-workspace/sqlite"]
 
@@ -31,6 +31,7 @@ sqlite = ["teialo-store/sqlite", "teialo-workspace/sqlite"]
 anyhow = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
+csv = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 intuituive = { workspace = true, optional = true }
 rich = { workspace = true, optional = true }

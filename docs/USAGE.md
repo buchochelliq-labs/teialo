@@ -143,14 +143,40 @@ The other way round, `teialo wiki build docs/ontology` writes the ontology as a
 browsable wiki: one page per entity, in the sections the packs give (with the
 data-modelling pack: concepts, models, standards and known issues). Each
 page groups facts into agreed, observed and inferred, then lists unresolved
-conflicts, open known issues, relationships and wiki background. Every fact
+conflicts, open known issues, relationships and wiki background. A type that
+no pack gives a section has its own, named after the type. Every fact
 cites its source, authority and file. The pages use plain relative links, so
 the folder opens as an Obsidian vault and renders on GitHub. The output
-depends only on the synced store, so you can commit it and review it in a PR,
+depends only on the synced store and your team's layouts, so you can commit it and review it in a PR,
 and `teialo wiki build docs/ontology --check` fails in CI when the folder is out
 of date. Every page is marked as generated: a later build replaces or removes
 only its own pages, and a `wiki` source never reads them back. To change a
 fact, edit the source it cites.
+
+Where your team has [arranged the page](#the-app) of a type, the wiki follows
+it: your sections, in your order, as tables, blocks or lists, with or without
+sources and authority. Disagreements are always listed, whatever the layout,
+and a page says how many facts its layout leaves out.
+
+## Adding facts
+
+```sh
+teialo add "Refund policy" "Applies to" "Orders under 30 days old" --kind Policy
+teialo add --file facts.csv            # many at once
+teialo add --file facts.csv --dry-run  # only show what would change
+```
+
+A fact is a thing, what it says, and a value. The command shows what each row
+would make, what it links to and what it disagrees with, then asks. Where nobody can
+answer, as in a script, it writes only with `--yes`. If one row is wrong,
+its line is named and none are added. Facts go to `added.yaml` in your own pack
+with your name (`--by`, or git's `user.name`); you commit that file. Agents do not
+use this: they propose, and you review.
+
+A file has one fact a row: thing, what it says, value and, if you like, the kind of
+thing. It can be CSV, tab-separated, or written by hand as `thing | says | value`.
+A first row of `thing,says,value,kind` is taken as a heading. `--file -` reads
+standard input.
 
 ## The app
 
