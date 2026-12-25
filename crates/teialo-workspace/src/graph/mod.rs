@@ -725,7 +725,7 @@ impl Graph {
     /// The pack's facts that cite code, and what became of that code.
     pub fn cited(&self) -> Result<Vec<Cited>> {
         self.read(|ws, store| {
-            let mut cited = evidence::cited(ws, store)?;
+            let mut cited = evidence::cited(ws, self.view.is_some().then_some(store))?;
             cited.iter_mut().for_each(|c| self.withhold_code(&mut c.code));
             Ok(cited)
         })
@@ -759,7 +759,7 @@ impl Graph {
                     lines.push((c.file.clone(), c.first_line, line));
                 }
             };
-            for c in evidence::cited(ws, store)? {
+            for c in evidence::cited(ws, self.view.is_some().then_some(store))? {
                 add("recorded", &c.subject, &c.predicate, &c.object, c.code);
             }
             for (status, word) in [(ProposalStatus::Pending, "waiting"), (ProposalStatus::Rejected, "rejected")] {

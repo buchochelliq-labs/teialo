@@ -188,6 +188,35 @@ fn a_reader_is_told_of_no_fact_they_may_not_see() {
     assert!(finance.confirm_cited(&accepted, "Eve", None).is_err());
 }
 
+/// The same words may be open in one fact and restricted in another: the
+/// restricted one's code, reviewer and id stay hidden.
+#[test]
+fn an_open_fact_does_not_give_away_a_restricted_one_in_the_same_words() {
+    let fixture = fixture(Backend::from_env().unwrap()).unwrap();
+    // Two accepted ones, and two written by hand that differ in scope alone.
+    let claim = |extra: &str, file: &str| {
+        format!(
+            "  - {{ subject: model.sales.fct_orders, predicate: rule, object: {{ literal: No drafts }}, {extra} evidence: [{{ file: {file}, lines: '1', basis: stated }}] }}\n"
+        )
+    };
+    let scope = "qualifiers: { 'onto:scope': finance },";
+    let accepted =
+        [claim("proposal: aa, attributed_to: Ada,", "open.sql"), claim(&format!("proposal: bb, attributed_to: Eve, {scope}"), "closed.sql")].concat();
+    let by_hand = [claim("", "open2.sql"), claim(scope, "closed2.sql")].concat().replace("No drafts", "No tests");
+    std::fs::write(fixture.root.join(".ontology/accepted.yaml"), format!("claims:\n{accepted}")).unwrap();
+    std::fs::write(fixture.root.join(".ontology/hand.yaml"), format!("claims:\n{by_hand}")).unwrap();
+    let graph = Graph::open(fixture.workspace().unwrap()).unwrap();
+    graph.sync(&Default::default()).unwrap();
+
+    let sales = graph.for_reader(Grants::new(["sales"]));
+    let told = format!("{:?}{:?}", sales.cited().unwrap(), sales.evidence(EvidenceRequest::default()).unwrap());
+    assert!(told.contains("open.sql") && told.contains("open2.sql"), "{told}");
+    assert!(!told.contains("closed") && !told.contains("Eve") && !told.contains("bb"), "{told}");
+    // Without the scope's name the two are one fact, so this reader sees each once.
+    assert_eq!(graph.for_reader(Grants::new(["finance"])).cited().unwrap().len(), 2);
+    assert_eq!(graph.cited().unwrap().len(), 4);
+}
+
 /// examples/unity-catalog, against recorded answers of the Databricks CLI.
 #[cfg(unix)]
 #[test]

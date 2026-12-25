@@ -339,7 +339,7 @@ impl PackSource {
         }
 
         for c in pack.claims {
-            let anchor = c.proposal.as_ref().map(|d| format!("proposal:{d}")).unwrap_or_else(|| c.subject.clone());
+            let anchor = c.anchor();
             let claim = Claim { subject: c.subject, predicate: c.predicate, object: c.object, qualifiers: c.qualifiers, valid: c.valid };
             let mut r = record(claim, &anchor, c.authority, c.rationale)?;
             r.provenance.attributed_to = c.attributed_to;
@@ -349,6 +349,13 @@ impl PackSource {
             out.push(r);
         }
         Ok(())
+    }
+}
+
+impl ClaimDef {
+    /// Names the claim in its file, as the locator of its record does.
+    pub(crate) fn anchor(&self) -> String {
+        self.proposal.as_ref().map(|d| format!("proposal:{d}")).unwrap_or_else(|| self.subject.clone())
     }
 }
 

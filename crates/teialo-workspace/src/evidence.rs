@@ -10,8 +10,8 @@ use std::process::Command;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use teialo_core::Object;
 use teialo_core::digest::hex_sha256;
+use teialo_core::{Object, Record, vocab};
 use teialo_store::Store;
 
 use crate::pack::{self, ClaimDef};
@@ -312,17 +312,40 @@ impl Cited {
     }
 }
 
-/// The facts of the workspace's own pack that cite code, of those `store`
-/// holds: a store for one reader has only what they may see.
-pub fn cited(workspace: &Workspace, store: &dyn Store) -> Result<Vec<Cited>> {
+/// The facts of the workspace's own pack that cite code. With one reader's
+/// store, only those it holds: it has only what they may see.
+pub fn cited(workspace: &Workspace, reader: Option<&dyn Store>) -> Result<Vec<Cited>> {
     // A graph over other sources than a pack has none.
-    let Ok((_, dir)) = workspace.proposal_target() else { return Ok(Vec::new()) };
+    let Ok((source, dir)) = workspace.proposal_target() else { return Ok(Vec::new()) };
+    let source = &source.id;
+    let claims: Vec<(String, ClaimDef)> =
+        pack::read_files(&dir)?.into_iter().flat_map(|(name, file)| file.claims.into_iter().map(move |c| (name.clone(), c))).collect();
+    // A fact in the same words may be open where this one is restricted, so the
+    // words are not enough: it has to be the record made from this claim.
+    let same = |a: &(String, ClaimDef), b: &(String, ClaimDef)| {
+        a.0 == b.0 && a.1.anchor() == b.1.anchor() && a.1.predicate == b.1.predicate && a.1.object == b.1.object
+    };
     let mut cited = Vec::new();
-    for claim in pack::read_files(&dir)?.into_iter().flat_map(|(_, file)| file.claims).filter(|c| !c.evidence.is_empty()) {
-        let known = store.records_about(&claim.subject)?;
-        if !known.iter().any(|r| r.claim.predicate == claim.predicate && r.claim.object == claim.object) {
-            continue;
+    for named in claims.iter().filter(|(_, c)| !c.evidence.is_empty()) {
+        let (name, claim) = named;
+        let locator = format!("{name}#{}", claim.anchor());
+        let is = |r: &Record| {
+            let at = r.provenance.locator.as_deref().and_then(|l| l.strip_prefix(&locator));
+            r.provenance.source_id == *source
+                && at.is_some_and(|rest| rest.is_empty() || rest.starts_with(" (from "))
+                && r.claim.predicate == claim.predicate
+                && r.claim.object == claim.object
+        };
+        if let Some(store) = reader {
+            let held = store.records_about(&claim.subject)?.iter().filter(|r| is(r)).count();
+            // Written by hand, two can differ in scope alone, which a reader's store
+            // does not tell: if it lacks one, it is taken to be the restricted one.
+            let written = claims.iter().filter(|other| same(named, other)).count();
+            if held == 0 || (held < written && claim.qualifiers.contains_key(vocab::SCOPE)) {
+                continue;
+            }
         }
+        let claim = claim.clone();
         cited.push(Cited {
             code: claim.evidence.iter().map(|e| e.excerpt(&workspace.root)).collect(),
             id: claim.proposal,
