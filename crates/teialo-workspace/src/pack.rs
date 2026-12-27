@@ -40,6 +40,7 @@ use teialo_core::digest::hex_sha256;
 
 use crate::behaviours::Behaviour;
 use crate::evidence::Evidence;
+use crate::export::check_term;
 use crate::layouts::{self, Layout};
 use crate::workspace::WorkspaceError;
 use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity, vocab};
@@ -106,6 +107,10 @@ pub struct PredicateDef {
     /// Its value is part of an entity's one-line summary, e.g. in search hits.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub summary: bool,
+    /// The term of a published vocabulary this is a case of, for exports:
+    /// `skos:broader`, or a whole `https://` address. See [`crate::export`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maps_to: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -118,6 +123,10 @@ pub struct TypeDef {
     pub definition: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtype_of: Vec<String>,
+    /// The term of a published vocabulary this is a case of, for exports:
+    /// `skos:broader`, or a whole `https://` address. See [`crate::export`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maps_to: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -273,6 +282,12 @@ impl PackSource {
             Ok(Record { claim, provenance })
         };
 
+        let maps_to = |id: &str, term: Option<String>| -> Result<Option<Claim>, SourceError> {
+            let Some(term) = term else { return Ok(None) };
+            check_term(&term).map_err(|e| self.invalid(format!("{file}: `{id}`: {e}")))?;
+            Ok(Some(Claim::literal(id, vocab::MAPS_TO, term)))
+        };
+
         for p in pack.predicates {
             let mut claims = vec![Claim::relation(&p.id, vocab::TYPE, vocab::PREDICATE_TYPE)];
             claims.extend(p.label.map(|v| Claim::literal(&p.id, vocab::LABEL, v)));
@@ -289,6 +304,7 @@ impl PackSource {
             }));
             claims.extend(p.range.map(|v| Claim::literal(&p.id, vocab::RANGE, v)));
             claims.extend(p.summary.then(|| Claim::literal(&p.id, vocab::SUMMARY, true)));
+            claims.extend(maps_to(&p.id, p.maps_to)?);
             for claim in claims {
                 out.push(record(claim, &p.id, None, None)?);
             }
@@ -299,6 +315,7 @@ impl PackSource {
             claims.extend(t.label.map(|v| Claim::literal(&t.id, vocab::LABEL, v)));
             claims.extend(t.definition.map(|v| Claim::literal(&t.id, vocab::DEFINITION, v)));
             claims.extend(t.subtype_of.into_iter().map(|parent| Claim::relation(&t.id, vocab::SUBTYPE_OF, parent)));
+            claims.extend(maps_to(&t.id, t.maps_to)?);
             for claim in claims {
                 out.push(record(claim, &t.id, None, None)?);
             }

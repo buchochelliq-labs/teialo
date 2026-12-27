@@ -197,6 +197,7 @@ pub fn is_schema_entry(view: &teialo_core::EntityView) -> bool {
     view.entities(vocab::TYPE).iter().any(|t| *t == vocab::TYPE_TYPE || *t == vocab::PREDICATE_TYPE)
         || view.property(vocab::BEHAVIOUR).is_some()
         || view.property(vocab::SUMMARY).is_some()
+        || view.property(vocab::MAPS_TO).is_some()
 }
 
 pub(crate) fn slug(title: &str) -> String {

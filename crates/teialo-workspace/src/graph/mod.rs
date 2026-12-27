@@ -64,6 +64,7 @@ pub use crate::compact::instruction_like;
 use crate::config::ResolutionConfig;
 use crate::digest::DigestOptions;
 pub use crate::evidence::{Basis, Cited, CodeState, Evidence, Excerpt};
+pub use crate::export::{ExportReport, ExportRequest};
 use crate::issues::{self, Scope};
 use crate::meanings::{Meanings, WordMeanings};
 pub use crate::proposals::{Proposal, ProposalRequest};
@@ -703,6 +704,16 @@ impl Graph {
     /// The graph as wiki pages: Markdown by path.
     pub fn wiki_pages(&self) -> Result<BTreeMap<String, String>> {
         self.read(|ws, store| Ok(crate::wikibuild::build(ws, store)?))
+    }
+
+    /// Write the graph to `out` as JSON-LD, for tools that know nothing of
+    /// Teialo: see [`crate::export`]. Facts that `onto:scope` limits are left
+    /// out and counted, as a file is read by whoever gets it.
+    pub fn export_jsonld(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<ExportReport> {
+        self.read(|ws, store| {
+            let (open, withheld) = reader::visible(store, &Grants::default())?;
+            Ok(ExportReport { withheld, ..crate::export::jsonld(ws, &open, request, out).map_err(invalid_request)? })
+        })
     }
 
     /// The proposals waiting for a decision, each with what the graph says now.

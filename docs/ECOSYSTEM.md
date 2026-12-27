@@ -80,5 +80,5 @@ and ADR before any work in that repository.
 | ontos | Data contracts (ODCS), data products (ODPS), domains, teams | Planned readers for ODCS/ODPS files and its Turtle exports |
 | dbt-skills | Earlier Python prototype | Superseded; see [MIGRATION.md](MIGRATION.md) |
 
-RDF export through Oxigraph (one named graph per source) gives these tools a
-standard way back in.
+The [JSON-LD export](VOCABULARY.md) (one named graph per source) gives these tools
+a standard way back in.

@@ -176,6 +176,15 @@ pub fn synced(sources: &[(String, usize, String)]) -> Table {
     rows
 }
 
+/// The sources in a `teialo export`, and how many facts of each.
+pub fn exported(sources: &BTreeMap<String, usize>) -> Table {
+    let mut rows = table(&[("Exported", Column::Text), ("Facts", Column::Number)]);
+    for (id, facts) in sources {
+        rows.add_row_text(vec![text(id, "bold cyan"), text(&facts.to_string(), "")]);
+    }
+    rows
+}
+
 /// `teialo search`: each hit with a short summary of the entity.
 pub fn search(hits: &[(String, Option<String>, f64)]) -> Table {
     let mut rows = table(&[("Entity", Column::Text), ("What it says", Column::Text), ("Score", Column::Number)]);

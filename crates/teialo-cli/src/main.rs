@@ -9,7 +9,7 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_workspace::graph::SearchRequest;
+use teialo_workspace::graph::{ExportRequest, SearchRequest};
 use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace};
 
 #[derive(Parser)]
@@ -141,6 +141,19 @@ enum Command {
         #[command(subcommand)]
         action: WikiAction,
     },
+    /// Take the facts out in an open format, for other tools.
+    ///
+    /// teialo export --out ontology.jsonld
+    Export {
+        #[arg(long, value_enum, default_value_t = ExportFormat::Jsonld)]
+        format: ExportFormat,
+        /// Only these source ids.
+        #[arg(long = "source")]
+        only: Vec<String>,
+        /// Write here instead of standard output.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Open the graph in your browser: look things up, add facts, review
     /// proposals and arrange your team's pages. Only this machine can reach it.
     App {
@@ -163,6 +176,13 @@ enum Command {
 enum ContextStyle {
     Full,
     Index,
+}
+
+/// What `teialo export` writes.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ExportFormat {
+    /// JSON-LD 1.1: one named graph per source, in SKOS, PROV-O and your packs' terms.
+    Jsonld,
 }
 
 #[derive(Subcommand)]
@@ -413,6 +433,34 @@ fn review(graph: Graph, by: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// `teialo export`: the file, then what is in it and what is not.
+fn export(graph: &Graph, only: Vec<String>, out: Option<PathBuf>) -> Result<()> {
+    let request = ExportRequest { sources: (!only.is_empty()).then_some(only), base: None };
+    // Whole before it is written: a request that fails leaves the old file.
+    let mut text = Vec::new();
+    let report = graph.export_jsonld(&request, &mut text)?;
+    let facts = |n: usize| format!("{n} fact{}", if n == 1 { "" } else { "s" });
+    if report.withheld > 0 {
+        ui::warning(&format!("left out {}: `onto:scope` limits who may read them.", facts(report.withheld)));
+    }
+    let Some(path) = out else {
+        use std::io::Write;
+        std::io::stdout().write_all(&text)?;
+        return Ok(());
+    };
+    std::fs::write(&path, &text).with_context(|| format!("writing {}", path.display()))?;
+    match ui::stdout() {
+        Some(console) => console.print(&ui::exported(&report.sources)),
+        None => report.sources.iter().for_each(|(id, n)| println!("exported {id:<16} {n:>6}")),
+    }
+    done(&format!("Wrote {} to {}.", facts(report.sources.values().sum()), path.display()));
+    note("It holds what was synced with your own access, and reviewers' names: share it only with people who may see both.");
+    if graph.workspace().config.export.base.is_none() {
+        note("Its names mean nothing outside this workspace. To publish it, set `base` under [export] in teialo.toml to an address your team controls.");
+    }
+    Ok(())
+}
+
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -616,6 +664,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
+        Command::Export { format: ExportFormat::Jsonld, only, out } => export(&graph, only, out)?,
         Command::Init { .. } | Command::App { .. } | Command::Mcp => unreachable!("handled above"),
     }
     Ok(ExitCode::SUCCESS)

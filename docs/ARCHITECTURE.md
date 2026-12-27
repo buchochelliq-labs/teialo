@@ -33,6 +33,9 @@ Record      = Claim + Provenance
   specifies it.
 - Schema is itself claims: `onto:type`, `onto:label`, `onto:definition`,
   `onto:alias`, `onto:cardinality`, `onto:range`, `onto:subtype_of`.
+- A type or predicate can name the standard term it is a case of
+  (`maps_to: skos:broader`). Only exports use it: Teialo keeps its own store, with no
+  RDF stack. [VOCABULARY.md](VOCABULARY.md) specifies the export.
 
 ## Resolution
 
@@ -168,14 +171,15 @@ It never changes `teialo.toml` or `teialo.lock`; a locally disabled source keeps
 pin for everyone else. `teialo init` adds `.teialo/` to `.gitignore`, and every
 command warns if it is not ignored.
 
-### Possible later: export and import of synced facts
+### Export, and possibly later import, of synced facts
 
-Not planned yet; recorded so that current choices keep it possible. Someone
-could export their synced facts and a teammate import them, for example to
-onboard without access to every source, or to hand a snapshot to CI.
+`teialo export` writes a person's synced facts as JSON-LD. Import is not built
+yet; this is recorded so that current choices keep it possible. A teammate could
+import an export, for example to onboard without access to every source, or
+to hand a snapshot to CI.
 
-- **Format.** The RDF export (one named graph per source, provenance kept) or a
-  JSON-lines dump of records. Both already carry everything needed.
+- **Format.** The [JSON-LD export](VOCABULARY.md): one named graph per source,
+  with everything a record holds.
 - **Import is its own source** (e.g. kind `snapshot`). Imported records take the
   importing source's id, as every source must, and keep the original
   source, version and `retrieved_at` in provenance (a `via` field to add then).
@@ -183,8 +187,10 @@ onboard without access to every source, or to hand a snapshot to CI.
 - **Your own sync wins.** An imported fact ranks below the same source synced
   locally, and shows its export time so its age is visible.
 - **Access.** Exporting hands over facts the recipient may not be entitled to
-  read. The exporter decides, and `teialo.toml` would mark which sources may be
-  exported at all (default: none). Integrity by content hash, optionally signed.
+  read. The exporter decides: the command names each source it wrote, and always
+  leaves out what `onto:scope` limits. For sharing between teams, `teialo.toml`
+  would mark which sources may be shared at all (default: none). Integrity by content
+  hash, optionally signed.
 
 ## Sources and sync
 
@@ -251,7 +257,7 @@ budget) plus the skill text, which fits in an 8–16k window.
 
 ## Next
 
-1. Inferred facts only fill gaps; Oxigraph RDF export.
+1. Inferred facts only fill gaps.
 2. Policy and naming (`teialo-policy`): standards as entities, template resolution, convention discovery.
 3. Catalog providers (Unity Catalog, OpenMetadata). Permission-scoped, on-demand
    catalog reads may need a "live source" path beside sync.

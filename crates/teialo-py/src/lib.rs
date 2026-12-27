@@ -12,7 +12,7 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 use teialo_core::{Authority, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity};
 use teialo_workspace::digest::{DigestOptions, DigestStyle};
-use teialo_workspace::graph::{Grants, Graph as Inner, GraphError};
+use teialo_workspace::graph::{ExportRequest, Grants, Graph as Inner, GraphError};
 use teialo_workspace::pack::{PackSource, PackText};
 use teialo_workspace::{SyncOutcome, Workspace};
 
@@ -446,6 +446,17 @@ impl Graph {
     /// The wiki's pages: path to contents.
     fn wiki_pages(&self, py: Python<'_>) -> PyResult<BTreeMap<String, String>> {
         self.ask(py, |graph| graph.wiki_pages())
+    }
+
+    /// The graph as JSON-LD, for tools that know nothing of Teialo. Facts that
+    /// a scope limits are left out.
+    #[pyo3(signature = (*, sources=None, base=None))]
+    fn export_jsonld(&self, py: Python<'_>, sources: Option<Vec<String>>, base: Option<String>) -> PyResult<String> {
+        self.ask(py, move |graph| {
+            let mut out = Vec::new();
+            graph.export_jsonld(&ExportRequest { sources, base }, &mut out)?;
+            Ok(String::from_utf8(out).expect("JSON is UTF-8"))
+        })
     }
 
     /// Ask for a fact to be recorded. It is pending until a person accepts it.

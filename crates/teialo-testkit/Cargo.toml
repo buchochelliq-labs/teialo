@@ -50,6 +50,10 @@ tempfile = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 
+[dev-dependencies]
+oxjsonld.workspace = true
+oxrdf.workspace = true
+
 [[test]]
 name = "llm_episode"
 required-features = ["llm"]
