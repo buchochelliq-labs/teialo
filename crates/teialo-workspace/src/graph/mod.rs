@@ -708,12 +708,13 @@ impl Graph {
 
     /// Write the graph to `out` as JSON-LD, for tools that know nothing of
     /// Teialo: see [`crate::export`]. Facts that `onto:scope` limits are left
-    /// out and counted, as a file is read by whoever gets it.
+    /// out and counted, even those this graph's reader may see, as a file is
+    /// read by whoever gets it.
     pub fn export_jsonld(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<ExportReport> {
-        self.read(|ws, store| {
-            let (open, withheld) = reader::visible(store, &Grants::default())?;
-            Ok(ExportReport { withheld, ..crate::export::jsonld(ws, &open, request, out).map_err(invalid_request)? })
-        })
+        // From the store itself, not this reader's copy: a copy no longer says
+        // which of the facts its reader may see are limited.
+        let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
+        Ok(ExportReport { withheld, ..crate::export::jsonld(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
     }
 
     /// The proposals waiting for a decision, each with what the graph says now.

@@ -14,7 +14,7 @@ use teialo_store::SourceState;
 use teialo_testkit::Fixture;
 use teialo_testkit::fixture::{fixture_not_built, ods_available, repo_root};
 use teialo_workspace::export::{DEFAULT_BASE, NS};
-use teialo_workspace::graph::{ExportReport, ExportRequest, Graph};
+use teialo_workspace::graph::{ExportReport, ExportRequest, Grants, Graph};
 use teialo_workspace::pack::PackText;
 use teialo_workspace::{GraphBuilder, SyncOptions, SyncOutcome};
 
@@ -340,11 +340,15 @@ fn restricted_facts_are_left_out_and_counted() {
         Claim::relation("concept:account", "has", "concept:write_off"),
     ];
     let graph = synced(Graph::builder().claims("crm", Layer::Repository, Authority::Declared, claims));
-    let (_, report, text) = export(&graph, &ExportRequest::default());
-    assert_eq!((report.sources["crm"], report.withheld), (1, 4));
-    assert!(text.contains("Account"));
-    for hidden in ["50,000", "field:credit", "write_off", "Write-off"] {
-        assert!(!text.contains(hidden), "{hidden}");
+    // Whoever exports: a reader who may see them could still send the file on.
+    let all = Grants::new(["field:credit", "object:write_off"]);
+    for graph in [&graph, &graph.for_reader(all), &graph.for_reader(Grants::default())] {
+        let (_, report, text) = export(graph, &ExportRequest::default());
+        assert_eq!((report.sources["crm"], report.withheld), (1, 4));
+        assert!(text.contains("Account"));
+        for hidden in ["50,000", "field:credit", "write_off", "Write-off"] {
+            assert!(!text.contains(hidden), "{hidden}");
+        }
     }
 }
 
