@@ -164,3 +164,50 @@ fn init_on_an_existing_workspace_needs_agents() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("pass --agents"));
 }
+
+/// Two packs of one repository: the glossary's vocabulary beside the models'.
+#[test]
+fn init_adopts_several_central_packs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, central) = (dir.path().join("workspace"), dir.path().join("central"));
+    std::fs::create_dir_all(&root).unwrap();
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
+    for pack in ["data-modelling", "catalog-glossary"] {
+        let to = central.join("packs").join(pack);
+        std::fs::create_dir_all(&to).unwrap();
+        for file in std::fs::read_dir(packs.join(pack)).unwrap().map(|e| e.unwrap().path()) {
+            std::fs::copy(&file, to.join(file.file_name().unwrap())).unwrap();
+        }
+    }
+    for args in [&["init", "-qb", "main"][..], &["add", "."], &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "packs"]] {
+        assert!(Command::new("git").arg("-C").arg(&central).args(args).status().unwrap().success());
+    }
+    let url = central.to_str().unwrap();
+    let both = ["--central-path", "packs/data-modelling", "--central-path", "packs/catalog-glossary/"];
+    teialo(&root, &[&["init", "--central", url][..], &both].concat());
+    assert!(read(&root, "teialo.toml").contains("priority = [\"repo\", \"central\", \"catalog-glossary\"]"));
+    let synced = teialo(&root, &["sync"]);
+    assert!(synced.contains("synced  central") && synced.contains("synced  catalog-glossary"), "{synced}");
+    teialo(&root, &["sync", "--locked"]);
+    assert!(teialo(&root, &["search", "glossary"]).contains("Glossary"));
+
+    // A folder's name can hold what a source's id cannot.
+    let dotted = dir.path().join("dotted");
+    std::fs::create_dir_all(&dotted).unwrap();
+    teialo(&dotted, &["init", "--central", url, "--central-path", "packs/data-modelling", "--central-path", "packs/Büro business.glossary"]);
+    assert!(read(&dotted, "teialo.toml").contains("path = \"packs/Büro business.glossary\""));
+    assert!(read(&dotted, "teialo.toml").contains("id = \"B-ro-business-glossary\""));
+    teialo(&dotted, &["status"]);
+
+    // Without the option, as before; and two that would share a name are refused.
+    let (one, same) = (dir.path().join("one"), dir.path().join("same"));
+    for root in [&one, &same] {
+        std::fs::create_dir_all(root).unwrap();
+    }
+    teialo(&one, &["init", "--central", url]);
+    let config = read(&one, "teialo.toml");
+    assert!(config.contains("priority = [\"repo\", \"central\"]") && config.contains("path = \"packs/data-modelling\""), "{config}");
+    let args = ["init", "--central", url, "--central-path", "a/x", "--central-path", "b/x", "--central-path", "c/x"];
+    let out = Command::new(env!("CARGO_BIN_EXE_teialo")).arg("--root").arg(&same).args(args).output().unwrap();
+    assert!(!out.status.success() && !same.join("teialo.toml").exists());
+}

@@ -210,6 +210,51 @@ could be read in more than one way, the command stops and asks for `--format`
 (`csv`, `tsv` or `pipe`). `--file -` reads
 standard input.
 
+## A business glossary and a data catalog
+
+`packs/catalog-glossary` is a ready-made vocabulary for both. Adopt it alone, or
+beside the data-modelling pack:
+
+```sh
+teialo init --central https://github.com/buchochelliq-labs/teialo \
+  --central-path packs/data-modelling --central-path packs/catalog-glossary
+```
+
+In a repository that has `teialo.toml`, add a `[[source]]` with that `path`
+instead. The pack holds no terms or tables: write your own, with `teialo add`, in
+the app, or as YAML in your own pack
+([an example](../fixtures/catalog/.ontology/glossary.yaml)).
+
+```sh
+teialo add "Sales glossary" "owner" "Finance" --kind glossary
+teialo add "Revenue" "means" "Money earned from paid orders." --kind term
+teialo add "Net revenue" "broader term" "Revenue" --kind term
+teialo add "Net revenue" "in glossary" "Sales glossary"
+teialo add "Company data" "owner" "Data team" --kind catalog
+teialo add "Sales" "owner" "Data team" --kind dataset
+teialo add "Sales" "in catalog" "Company data"
+teialo add "orders" "in dataset" "Sales" --kind table
+teialo add "table:orders#net" "stands for" "Net revenue" --kind column
+```
+
+| Kind | What you can say of it |
+|---|---|
+| Glossary | `owner` |
+| Term | `means`, `also called`, `broader term`, `related term`, `in glossary`, `owner`, `term status` (draft, approved or deprecated), `replaced by` |
+| Catalog | `owner` |
+| Dataset | `in catalog`, `theme`, `available at`, `owner` |
+| Table | `in dataset`, `has column`, `relation` (the name to query it by), `asset kind`, `stands for`, `theme`, `available at`, `owner` |
+| Column | `data type`, `stands for` |
+
+- **Add your own fields.** Any other words work too: `teialo add "Revenue" "reported
+  in" "GBP"` makes a new one.
+- **Narrower terms** need no entry: say `broader term` on the narrower one, and the
+  broader one's answer shows it.
+- **With the data-modelling pack**, a term is its business concept and a table its data
+  asset, so there is one list of each.
+- **A term that teams count differently** works as below, with nothing more to set up.
+- `teialo export` writes them as SKOS and DCAT: see [VOCABULARY.md](VOCABULARY.md).
+
 ## Words teams count differently
 
 If finance counts buyers as customers and support counts account holders, record
@@ -313,10 +358,11 @@ logged in to the same machine may be able to see; without it, the address is onl
 | `crates/teialo-py` | The Python package `teialo`: the graph inside a Python program ([its README](../crates/teialo-py/README.md)) |
 | `examples/opendatasuite` | OpenDataSuite as an external source: dbt assets, columns, keys and relationships with ODS's evidence |
 | `packs/data-modelling` | The central pack: the data-modelling vocabulary, what its types are for (sections, standards with every answer, known issues), and example concepts |
+| `packs/catalog-glossary` | The vocabulary for a team's own business glossary and data catalog, with no terms or datasets of its own |
 | `packs/software-architecture` | An example pack for another domain, with no data-modelling types |
 | `skills/`, `agents/`, `.github/agents/` | Agent skills and the agent definition (Claude Code and Copilot formats), tested against the live tool list |
 | `scenarios/` | Scripted agent/human scenarios run on every PR |
-| `fixtures/` | Fixture workspaces. `architecture` has no dbt project or other tool |
+| `fixtures/` | Fixture workspaces. `architecture` and `catalog` have no dbt project or other tool |
 | `examples/fixture-api` | Another project's tests, with the test kit as their only dependency |
 
 ## Tests

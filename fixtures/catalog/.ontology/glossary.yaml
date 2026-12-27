@@ -1,0 +1,53 @@
+entities:
+  - id: glossary:sales
+    type: Glossary
+    label: Sales glossary
+    definition: The words the sales and finance teams share.
+    properties: { owned_by: Data governance }
+
+  - id: concept:customer
+    type: BusinessConcept
+    label: Customer
+    definition: A person or company that buys from us. Teams count different ones, so say which.
+    aliases: [client]
+    properties: { owned_by: Data governance, term_status: approved }
+    relations: [{ predicate: in_glossary, target: glossary:sales }]
+  - id: concept:buyer
+    type: BusinessConcept
+    label: Buyer
+    definition: A customer who has placed at least one paid order.
+    properties: { owned_by: Finance, term_status: approved }
+    relations:
+      - { predicate: in_glossary, target: glossary:sales }
+      - { predicate: meaning_of, target: concept:customer }
+  - id: concept:account-holder
+    type: BusinessConcept
+    label: Account holder
+    definition: A customer with an open account, whether or not they have bought.
+    properties: { owned_by: Customer success, term_status: approved }
+    relations:
+      - { predicate: in_glossary, target: glossary:sales }
+      - { predicate: meaning_of, target: concept:customer }
+
+  - id: concept:revenue
+    type: BusinessConcept
+    label: Revenue
+    definition: Money earned from paid orders.
+    properties: { owned_by: Finance, term_status: approved }
+    relations: [{ predicate: in_glossary, target: glossary:sales }]
+  - id: concept:net-revenue
+    type: BusinessConcept
+    label: Net revenue
+    definition: Revenue after refunds and tax.
+    properties: { owned_by: Finance, term_status: approved }
+    relations:
+      - { predicate: in_glossary, target: glossary:sales }
+      - { predicate: refines, target: concept:revenue }
+  - id: concept:turnover
+    type: BusinessConcept
+    label: Turnover
+    definition: The old word for net revenue.
+    properties: { owned_by: Finance, term_status: deprecated }
+    relations:
+      - { predicate: in_glossary, target: glossary:sales }
+      - { predicate: replaced_by, target: concept:net-revenue }

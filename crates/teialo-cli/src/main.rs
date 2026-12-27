@@ -29,9 +29,10 @@ enum Command {
         /// Git URL of a central pack repository.
         #[arg(long)]
         central: Option<String>,
-        /// Pack directory inside the central repository.
-        #[arg(long, default_value = "packs/data-modelling")]
-        central_path: String,
+        /// Pack directory inside the central repository (repeatable, the first
+        /// one winning a disagreement).
+        #[arg(long = "central-path", value_name = "DIR", default_value = "packs/data-modelling")]
+        central_paths: Vec<String>,
         /// Connect coding agents: claude-code, copilot, generic (comma-separated).
         /// Also works in a repository that already has teialo.toml.
         #[arg(long, value_delimiter = ',')]
@@ -244,7 +245,7 @@ fn reviewer(by: Option<String>) -> Result<String> {
     }
 }
 
-fn init(root: &std::path::Path, central: Option<String>, central_path: String, agents: Vec<agents::Agent>, extensions: Vec<PathBuf>) -> Result<()> {
+fn init(root: &std::path::Path, central: Option<String>, central_paths: Vec<String>, agents: Vec<agents::Agent>, extensions: Vec<PathBuf>) -> Result<()> {
     // Read before anything is written, so a mistake leaves nothing half done.
     let extensions = extensions.iter().map(|path| agents::Extension::read(path)).collect::<Result<Vec<_>>>()?;
     let config = root.join("teialo.toml");
@@ -277,9 +278,29 @@ fn init(root: &std::path::Path, central: Option<String>, central_path: String, a
     }
     let mut text = String::from("[resolution]\nmode = \"priority\"\n");
     if let Some(url) = central {
-        text.push_str("priority = [\"repo\", \"central\"]\n\n[[source]]\nid = \"central\"\nlayer = \"central\"\nkind = \"git\"\n");
-        // JSON string escapes are valid TOML basic strings.
-        text.push_str(&format!("url = {}\npath = {}\n", serde_json::to_string(&url)?, serde_json::to_string(&central_path)?));
+        // The first pack is `central`, and any other is named after its folder.
+        let mut ids: Vec<String> = Vec::new();
+        for path in &central_paths {
+            let folder = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+            // An id has only these characters.
+            let named = folder.replace(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'), "-");
+            let id = if ids.is_empty() { "central" } else { named.trim_matches('-') };
+            if id.is_empty() || id == "repo" || ids.iter().any(|known| known == id) {
+                bail!("--central-path {path}: no source can be named `{id}` for it, as that is empty or taken; add it to teialo.toml by hand");
+            }
+            ids.push(id.to_string());
+        }
+        // JSON strings and lists of them are valid TOML.
+        let priority: Vec<&str> = std::iter::once("repo").chain(ids.iter().map(String::as_str)).collect();
+        text.push_str(&format!("priority = {}\n", serde_json::to_string(&priority)?.replace("\",\"", "\", \"")));
+        for (id, path) in ids.iter().zip(&central_paths) {
+            text.push_str(&format!(
+                "\n[[source]]\nid = {}\nlayer = \"central\"\nkind = \"git\"\nurl = {}\npath = {}\n",
+                serde_json::to_string(id)?,
+                serde_json::to_string(&url)?,
+                serde_json::to_string(path)?
+            ));
+        }
     } else {
         text.push_str("priority = [\"repo\"]\n");
     }
@@ -467,8 +488,8 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
 }
 
 async fn run(cli: Cli) -> Result<ExitCode> {
-    if let Command::Init { central, central_path, agents, extensions } = cli.command {
-        init(&cli.root, central, central_path, agents, extensions)?;
+    if let Command::Init { central, central_paths, agents, extensions } = cli.command {
+        init(&cli.root, central, central_paths, agents, extensions)?;
         return Ok(ExitCode::SUCCESS);
     }
     let workspace = Workspace::load(&cli.root).context("loading workspace")?;

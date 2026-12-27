@@ -132,6 +132,8 @@ struct Names {
     predicates: BTreeMap<String, String>,
     /// Predicates that link to other things, in the schema or in use.
     links: BTreeSet<String>,
+    /// Predicates that hold text, in the schema or in use.
+    texts: BTreeSet<String>,
     /// Predicate → the type its values must have.
     ranges: BTreeMap<String, String>,
 }
@@ -167,10 +169,14 @@ impl Names {
                     known.entry(key(name)).or_insert_with(|| id.clone());
                 }
                 if predicate == vocab::RANGE
-                    && let Some(range) = r.claim.object.as_text().filter(|range| *range != "literal")
+                    && let Some(range) = r.claim.object.as_text()
                 {
-                    names.links.insert(id.clone());
-                    names.ranges.insert(id.clone(), range.to_string());
+                    if range == "literal" {
+                        names.texts.insert(id.clone());
+                    } else {
+                        names.links.insert(id.clone());
+                        names.ranges.insert(id.clone(), range.to_string());
+                    }
                 }
             } else {
                 names.ids.insert(id.clone());
@@ -183,9 +189,8 @@ impl Names {
             }
             if !predicate.starts_with("onto:") {
                 names.predicates.entry(key(predicate)).or_insert_with(|| predicate.to_string());
-                if r.claim.object.entity().is_some() {
-                    names.links.insert(predicate.to_string());
-                }
+                let known = if r.claim.object.entity().is_some() { &mut names.links } else { &mut names.texts };
+                known.insert(predicate.to_string());
             }
         }
         Ok(names)
@@ -351,12 +356,12 @@ pub fn plan(workspace: &Workspace, store: &dyn Store, rows: &[NewFact]) -> Resul
             continue;
         }
         // A value links to a thing when it is one's id, or its name where this
-        // predicate links things, or is new.
+        // predicate links things, or nothing says yet what it holds.
         let linked = if predicate.starts_with("onto:") {
             Ok(None)
         } else if names.ids.contains(value) {
             Ok(Some(value.to_string()))
-        } else if names.links.contains(&predicate) || new_predicate {
+        } else if names.links.contains(&predicate) || !names.texts.contains(&predicate) {
             names.thing(value)
         } else {
             Ok(None)

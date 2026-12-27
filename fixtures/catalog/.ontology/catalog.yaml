@@ -1,0 +1,45 @@
+entities:
+  - id: catalog:company
+    type: Catalog
+    label: Company data catalog
+    definition: The data any team may ask to use.
+    properties: { owned_by: Data governance }
+
+  - id: dataset:sales
+    type: Dataset
+    label: Sales
+    definition: Every order and who placed it.
+    properties: { owned_by: Data engineering, available_at: https://data.example.com/sales }
+    relations:
+      - { predicate: in_catalog, target: catalog:company }
+      - { predicate: theme, target: concept:revenue }
+
+  - id: table:orders
+    type: DataAsset
+    label: orders
+    definition: One row per paid order.
+    properties: { owned_by: Data engineering, asset_kind: table, relation: sales.orders }
+    relations:
+      - { predicate: in_dataset, target: dataset:sales }
+      - { predicate: has_column, target: table:orders#net_amount }
+      - { predicate: has_column, target: table:orders#buyer_id }
+  - id: table:orders#net_amount
+    type: Attribute
+    label: net_amount
+    definition: The order's value after refunds and tax, in pounds.
+    properties: { data_type: decimal }
+    relations: [{ predicate: represents, target: concept:net-revenue }]
+  - id: table:orders#buyer_id
+    type: Attribute
+    label: buyer_id
+    properties: { data_type: string }
+    relations: [{ predicate: represents, target: concept:buyer }]
+
+  - id: table:accounts
+    type: DataAsset
+    label: accounts
+    definition: One row per open account.
+    properties: { owned_by: Customer success, asset_kind: table, relation: success.accounts }
+    relations:
+      - { predicate: in_dataset, target: dataset:sales }
+      - { predicate: counts, target: concept:account-holder }

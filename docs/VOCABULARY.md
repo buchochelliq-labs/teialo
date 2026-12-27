@@ -56,6 +56,7 @@ The packs in this repository map:
 | Pack | Mapped to |
 |---|---|
 | data-modelling | `BusinessConcept` → `skos:Concept`, `DataAsset` → `dcat:Dataset`, `refines` → `skos:broader`, `relates_to` → `skos:related`, `derived_from` → `prov:wasDerivedFrom` |
+| catalog-glossary | As data-modelling, and `Glossary` → `skos:ConceptScheme`, `in_glossary` → `skos:inScheme`, `Catalog` → `dcat:Catalog`, `Dataset` → `dcat:Dataset`, `theme` → `dcat:theme`, `in_catalog` and `in_dataset` → `dcterms:isPartOf`, `replaced_by` → `dcterms:isReplacedBy` |
 | software-architecture | `Term` → `skos:Concept`, `depends_on` → `dcterms:requires`, `supersedes` → `dcterms:replaces` |
 
 ## Names

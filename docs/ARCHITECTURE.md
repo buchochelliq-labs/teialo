@@ -90,7 +90,9 @@ view has it. Types that share a section's title share the section.
 types, with `KnownIssue`, `ModellingStandard`, `Decision`, `BusinessConcept`,
 `DataAsset` and `Attribute`; its answers are the original implementation's
 (`crates/teialo-testkit/tests/golden.rs`). `packs/software-architecture` is an
-example with none of those types. A workspace that uses the data-modelling
+example with none of those types. `packs/catalog-glossary` is for a team's own glossary
+and catalog: it uses the data-modelling pack's words for a term, a table and a
+column, declared alike, so the two work alone or together. A workspace that uses the data-modelling
 types without that pack must state their behaviours itself.
 
 The answers' field names (`known_issues`, `team_standards`, the overview's
