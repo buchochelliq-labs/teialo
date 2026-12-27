@@ -189,6 +189,75 @@ Before you share a file:
 base = "https://data.example.com/ontology/"
 ```
 
+## Sharing facts between teams
+
+Teams in one organisation can use each other's facts. There is no server: a team
+publishes a file to a folder the teams already share (a repository, a drive, a
+synced bucket), and another team borrows it. Say who you are and where that folder is, in
+`teialo.toml`:
+
+```toml
+[team]
+name = "Analytics"          # shown with every fact you share
+shared = "../shared-facts"  # the folder; each team gets its own inside it
+```
+
+**Publish** one source at a time, by name:
+
+```sh
+teialo publish repo              # shows what the other teams would get, then asks
+teialo publish repo --dry-run    # only shows it
+```
+
+- Copies cannot be recalled. Look at the list before you say yes.
+- Facts that `onto:scope` limits are left out, with everything about a limited
+  thing and every link to it. The command tells you how many; the file does not
+  say that anything is missing. Text is not searched: a definition that names a
+  limited thing needs a scope of its own.
+- The file has your team's name, not the names of the people who reviewed the facts,
+  nor their reasons. It does say in which of your files each fact is.
+- A source synced with a person's own access (a catalog, a command, a wiki, a
+  pack from a git address) is refused, as the others may not be allowed to see it. If they
+  may, pass `--own-access`.
+- A borrowed source cannot be published again. Only the team it is from does that.
+- Publishing again makes the next version, or nothing if nothing changed.
+
+**Borrow** what another team published:
+
+```sh
+teialo borrow                    # what is in the shared folder
+teialo borrow analytics/repo     # shows what it would bring, then asks
+```
+
+This adds a source to `teialo.toml`, for you to commit:
+
+```toml
+[[source]]
+id = "analytics/repo"            # the team and its source; only a borrowed source has a `/`
+layer = "central"
+kind = "borrowed"
+path = "../shared-facts/analytics/repo.jsonl"
+# adopt = ["grain"]              # types and predicates whose set-up counts here too
+```
+
+- **The same id is the same thing.** If you both describe `concept:customer`, their
+  facts are added to yours. The command lists such things first, and where you would
+  disagree. A disagreement is shown like any other, and your source priority can settle it.
+- **You see whose fact it is.** A fact they reviewed says `analytics/repo reviewed by
+  Analytics`. In the wiki it is under *From other teams*, not *Agreed*. The digest,
+  which has your team's facts, leaves it out. The source's version has the date the facts are of.
+- **It cannot change how your own facts are read.** What their file says of types and
+  predicates (cardinality, behaviour, summaries, mappings) is not used until you list the id in
+  `adopt`. Their team-wide rules are not added to your answers, their
+  default meanings do not count, and they cannot limit who reads your facts.
+- **A bad file changes nothing.** `teialo sync` checks the file and replaces the whole set.
+  If it is missing, damaged, older than the version you have or does not follow from it, you keep
+  the facts you had, and the sync says why.
+
+The check finds damage. It does not prove who wrote the file: anyone who can write to
+the shared folder can. Let only the right people write there, for example with a
+repository whose changes are reviewed.
+
 ## Adding facts
 
 ```sh
@@ -376,6 +445,10 @@ out, the page says how many.
 
 **Say what a word means.** A word with several meanings lists them on its page,
 with what counts each. *Use this one* chooses for your team.
+
+**Share with other teams.** *Teams* lists what the other teams have published and
+what you can share. *Look* and *Share* show what would happen before anything does. See
+[Sharing facts between teams](#sharing-facts-between-teams).
 
 **Who can reach it.** The app listens on this machine only, and answers only
 requests with the key in the address it printed. The key is new each time.

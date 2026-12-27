@@ -10,7 +10,7 @@
 //! the server as that address does.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use anyhow::{Context, Result};
 use axum::extract::{DefaultBodyLimit, Query, Request, State};
@@ -27,9 +27,9 @@ use teialo_workspace::behaviours::{Behaviours, Place, is_schema_entry};
 use teialo_workspace::graph::{GraphError, NewFact, SearchRequest, instruction_like};
 use teialo_workspace::layouts::{self, Layout};
 use teialo_workspace::meanings::{Choice, Meanings};
-use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact};
+use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact, sharing};
 
-use crate::ui;
+use crate::{share, ui};
 
 const KEY_HEADER: &str = "x-teialo-key";
 /// Rows of a paste, not files.
@@ -38,12 +38,19 @@ const POLICY: &str =
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 struct App {
-    graph: Graph,
+    /// Another one after a source is borrowed: the settings changed.
+    graph: RwLock<Arc<Graph>>,
     /// Who uses it, recorded with what they add and accept.
     by: String,
     key: String,
     /// The `Host` values a request may have.
     hosts: Vec<String>,
+}
+
+impl App {
+    fn graph(&self) -> Arc<Graph> {
+        self.graph.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
 }
 
 type Shared = State<Arc<App>>;
@@ -78,7 +85,7 @@ fn browse(url: &str) -> std::io::Result<()> {
 }
 
 fn router(graph: Graph, by: String, key: String, port: u16) -> Router {
-    let app = Arc::new(App { graph, by, key, hosts: vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
+    let app = Arc::new(App { graph: RwLock::new(Arc::new(graph)), by, key, hosts: vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
     let api = Router::new()
         .route("/home", get(home))
         .route("/search", get(search))
@@ -93,6 +100,9 @@ fn router(graph: Graph, by: String, key: String, port: u16) -> Router {
         .route("/cited", get(cited))
         .route("/confirm", post(confirm))
         .route("/sync", post(sync))
+        .route("/teams", get(teams))
+        .route("/publish", post(publish))
+        .route("/borrow", post(borrow))
         .layer(middleware::from_fn_with_state(app.clone(), with_key));
     let file = |kind: &'static str, body: &'static str| get(move || async move { ([(header::CONTENT_TYPE, kind)], body) });
     Router::new()
@@ -164,7 +174,7 @@ fn called(view: &EntityView) -> String {
 /// Everything there is to look up, and the names to look it up by.
 async fn home(State(app): Shared) -> Response {
     answer(app, |app| {
-        app.graph.read(|ws, store| {
+        app.graph().read(|ws, store| {
             let (schema, resolver) = (ws.schema(store)?, ws.resolver(Some(ws.now())));
             let behaviours = Behaviours::load(ws, store)?;
             let mut labels: BTreeMap<String, String> = BTreeMap::new();
@@ -239,7 +249,7 @@ struct Words {
 
 async fn search(State(app): Shared, Query(words): Query<Words>) -> Response {
     answer(app, move |app| {
-        let hits = app.graph.search(SearchRequest { query: words.q, limit: Some(50), ..Default::default() })?.hits;
+        let hits = app.graph().search(SearchRequest { query: words.q, limit: Some(50), ..Default::default() })?.hits;
         Ok(json!(hits.into_iter().map(|h| h.id).collect::<Vec<_>>()))
     })
     .await
@@ -253,8 +263,8 @@ struct Id {
 /// One thing: what is said about it, by whom, and what links to it.
 async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
     answer(app, move |app| {
-        let view = app.graph.view(&id, None)?;
-        app.graph.read(|ws, store| {
+        let view = app.graph().view(&id, None)?;
+        app.graph().read(|ws, store| {
             let label = |id: &str| -> Result<String, GraphError> {
                 let records = store.records_about(id)?;
                 let view = ws.resolver(Some(ws.now())).resolve_entity(id, &records, &Default::default());
@@ -276,7 +286,7 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
                     "object": value.object,
                     "qualifiers": value.qualifiers,
                     "valid": value.valid,
-                    "sources": value.sources.iter().map(|p| json!({ "source": p.source_id, "authority": p.authority, "by": p.attributed_to, "at": p.locator, "why": p.rationale })).collect::<Vec<_>>(),
+                    "sources": value.sources.iter().map(|p| json!({ "source": p.source_id, "authority": p.authority, "by": p.attributed_to, "at": p.locator, "why": p.rationale, "borrowed": sharing::is_borrowed(&p.source_id) })).collect::<Vec<_>>(),
                     "state": state,
                     "instructions": instruction_like(&text),
                     // The label and type that came with it are not facts of their own here.
@@ -341,12 +351,12 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
 }
 
 async fn plan(State(app): Shared, Json(rows): Json<Vec<NewFact>>) -> Response {
-    answer(app, move |app| Ok(json!(app.graph.plan_facts(&rows)?))).await
+    answer(app, move |app| Ok(json!(app.graph().plan_facts(&rows)?))).await
 }
 
 async fn add_facts(State(app): Shared, Json(rows): Json<Vec<NewFact>>) -> Response {
     answer(app, move |app| {
-        let plan = app.graph.add_facts(&rows, &app.by)?;
+        let plan = app.graph().add_facts(&rows, &app.by)?;
         Ok(json!({ "added": plan.new_facts(), "first": plan.facts.first().map(|f| &f.thing) }))
     })
     .await
@@ -361,7 +371,7 @@ struct Fact {
 
 async fn remove(State(app): Shared, Json(fact): Json<Fact>) -> Response {
     answer(app, move |app| {
-        app.graph.remove_fact(&fact.subject, &fact.predicate, &fact.object)?;
+        app.graph().remove_fact(&fact.subject, &fact.predicate, &fact.object)?;
         Ok(json!({}))
     })
     .await
@@ -378,7 +388,7 @@ struct Arrange {
 async fn set_layout(State(app): Shared, Json(change): Json<Arrange>) -> Response {
     answer(app, move |app| {
         // Held so that two saves do not read the same file.
-        app.graph.read(|ws, _| {
+        app.graph().read(|ws, _| {
             match change.layout {
                 Some(layout) if layout.for_type != change.for_type => return Err(GraphError::InvalidRequest("the layout is for another type".into())),
                 Some(layout) => layouts::save(ws, layout)?,
@@ -399,7 +409,7 @@ struct Chosen {
 
 async fn choose_meaning(State(app): Shared, Json(chosen): Json<Chosen>) -> Response {
     answer(app, move |app| {
-        app.graph.choose_meaning(&chosen.word, chosen.meaning.as_deref())?;
+        app.graph().choose_meaning(&chosen.word, chosen.meaning.as_deref())?;
         Ok(json!({}))
     })
     .await
@@ -413,8 +423,8 @@ fn label(ws: &Workspace, store: &dyn Store, id: &str) -> Result<String, GraphErr
 
 async fn proposals(State(app): Shared) -> Response {
     answer(app, |app| {
-        let pending = app.graph.pending_proposals()?;
-        app.graph.read(|ws, store| {
+        let pending = app.graph().pending_proposals()?;
+        app.graph().read(|ws, store| {
             let label = |id: &str| label(ws, store, id);
             let mut out = Vec::new();
             for p in pending {
@@ -446,9 +456,9 @@ struct Decision {
 async fn decide(State(app): Shared, Json(decision): Json<Decision>) -> Response {
     answer(app, move |app| {
         if decision.accept {
-            app.graph.accept_corrected(&decision.digest, &app.by, decision.value.as_deref())?;
+            app.graph().accept_corrected(&decision.digest, &app.by, decision.value.as_deref())?;
         } else {
-            app.graph.reject_proposal(&decision.digest)?;
+            app.graph().reject_proposal(&decision.digest)?;
         }
         Ok(json!({}))
     })
@@ -458,8 +468,8 @@ async fn decide(State(app): Shared, Json(decision): Json<Decision>) -> Response 
 /// The recorded facts whose code changed since a person confirmed them.
 async fn cited(State(app): Shared) -> Response {
     answer(app, |app| {
-        let again: Vec<_> = app.graph.cited()?.into_iter().filter(|c| c.needs_a_look()).collect();
-        app.graph.read(|ws, store| {
+        let again: Vec<_> = app.graph().cited()?.into_iter().filter(|c| c.needs_a_look()).collect();
+        app.graph().read(|ws, store| {
             let mut out = Vec::new();
             for c in again {
                 let text = match c.object.entity() {
@@ -486,14 +496,79 @@ struct Confirmed {
 
 async fn confirm(State(app): Shared, Json(confirmed): Json<Confirmed>) -> Response {
     answer(app, move |app| {
-        app.graph.confirm_cited(&confirmed.id, &app.by, confirmed.lines.as_deref())?;
+        app.graph().confirm_cited(&confirmed.id, &app.by, confirmed.lines.as_deref())?;
         Ok(json!({}))
     })
     .await
 }
 
 async fn sync(State(app): Shared) -> Response {
-    answer(app, |app| Ok(json!(app.graph.sync(&SyncOptions::default())?))).await
+    answer(app, |app| Ok(json!(app.graph().sync(&SyncOptions::default())?))).await
+}
+
+/// What this team can share, and what the others have.
+async fn teams(State(app): Shared) -> Response {
+    answer(app, |app| {
+        let graph = app.graph();
+        let (team, own) = graph.read(|ws, store| {
+            let sources = store.sources()?.into_iter().filter(|s| !sharing::is_borrowed(&s.source_id));
+            let own: Vec<_> =
+                sources.map(|s| json!({ "id": s.source_id, "facts": s.record_count, "refused": sharing::own_access(ws, &s.source_id) })).collect();
+            Ok((sharing::Team::of(ws).map_err(|e| e.to_string()), own))
+        })?;
+        // Without a shared folder there is nothing to list, but something to say.
+        let (offers, problem) = match graph.offers() {
+            Ok(offers) => (offers, None),
+            Err(error) => (Vec::new(), Some(error.to_string())),
+        };
+        let offers: Vec<_> =
+            offers.iter().map(|o| json!({ "id": o.id, "file": o.header, "problem": o.problem, "borrowed": o.borrowed, "here": ui::state(o) })).collect();
+        Ok(json!({ "team": team.as_ref().ok(), "problem": team.as_ref().err().cloned().or(problem), "own": own, "offers": offers }))
+    })
+    .await
+}
+
+/// Which facts to share or borrow. Without `agreed`, only what they are.
+#[derive(Deserialize)]
+struct Sharing {
+    id: String,
+    /// Which facts the person was shown and agreed to.
+    #[serde(default)]
+    agreed: Option<String>,
+}
+
+impl Sharing {
+    /// Whether to go ahead: not when the facts are others than were shown.
+    fn agreed_to(&self, sha256: &str) -> Result<bool, GraphError> {
+        match &self.agreed {
+            Some(agreed) if agreed != sha256 => Err(GraphError::InvalidRequest("The facts changed since you looked. Look again.".into())),
+            agreed => Ok(agreed.is_some()),
+        }
+    }
+}
+
+async fn publish(State(app): Shared, Json(sharing): Json<Sharing>) -> Response {
+    answer(app, move |app| {
+        let plan = app.graph().plan_publication(&sharing.id, None, false)?;
+        if sharing.agreed_to(&plan.sha256)? {
+            app.graph().publish(&plan)?;
+        }
+        Ok(json!(plan))
+    })
+    .await
+}
+
+async fn borrow(State(app): Shared, Json(sharing): Json<Sharing>) -> Response {
+    answer(app, move |app| {
+        // Held to the end, so that two requests do not each write the settings.
+        let mut graph = app.graph.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let loan = graph.look_at_loan(&sharing.id)?;
+        if sharing.agreed_to(&loan.sha256)? {
+            *graph = Arc::new(share::start(&graph, &loan).map_err(|e| GraphError::Config(format!("{e:#}")))?);
+        }
+        Ok(json!(loan))
+    })
+    .await
 }
 
 #[cfg(test)]

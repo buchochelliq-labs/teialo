@@ -158,7 +158,8 @@ impl Meanings {
         let chosen = choices(workspace)?;
         let mut defaults: BTreeMap<String, Vec<Record>> = BTreeMap::new();
         for predicate in behaviours.meanings().filter_map(|m| m.default.as_deref()).collect::<BTreeSet<_>>() {
-            for r in related(store, predicate, instant)? {
+            // What a word means here by default is not another team's to say.
+            for r in related(store, predicate, instant)?.into_iter().filter(|r| !crate::sharing::is_borrowed(&r.provenance.source_id)) {
                 defaults.entry(r.claim.subject.clone()).or_default().push(r);
             }
         }

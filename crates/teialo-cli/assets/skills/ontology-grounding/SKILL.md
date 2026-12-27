@@ -61,6 +61,8 @@ a dbt model is its node id, a column `<node id>#<column>`.
   cite them as "the team wiki says …", never as an agreed fact. When one
   disagrees with a team fact, use the team fact and mention the article. An
   article marked `missing_provenance` cites nothing; say so if you rely on it.
+- A source named `team/source` (`analytics/repo reviewed by Analytics`) is
+  another team's. Say whose fact it is: their review is not your team's agreement.
 - Warn about open known issues on the models you use, not fixed ones.
 - Apply `team_standards` (team-wide standards and decisions) to everything you
   design, even when no model you looked up mentions them.

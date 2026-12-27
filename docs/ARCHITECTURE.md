@@ -190,9 +190,28 @@ to hand a snapshot to CI.
   locally, and shows its export time so its age is visible.
 - **Access.** Exporting hands over facts the recipient may not be entitled to
   read. The exporter decides: the command names each source it wrote, and always
-  leaves out what `onto:scope` limits. For sharing between teams, `teialo.toml`
-  would mark which sources may be shared at all (default: none). Integrity by content
-  hash, optionally signed.
+  leaves out what `onto:scope` limits.
+
+### Facts between teams
+
+`teialo publish` writes one source to a shared folder and `kind = "borrowed"` reads it
+(`teialo_workspace::sharing`). [USAGE.md](USAGE.md#sharing-facts-between-teams) says how to use it. Decided:
+
+- **A file, not a server.** JSON lines: a header (format, team, source, version, dates,
+  the hash of the version before), a line per fact, and the SHA-256 of all lines before it.
+  The last line can hold a signature in a later format. Until then the shared folder has to control who can write.
+- **Ids are shared by the organisation.** The same id in two teams is the same thing.
+  Only source ids carry the team's name.
+- **Authority is not changed on the way.** A borrowed record keeps `reviewed`, is attributed
+  to the team, and its source id says that it is not ours. Whatever asks if *we*
+  agreed (the wiki's groups, the app, the digest, team-wide rules) asks for the source too.
+- **Set-up is held back at sync.** Everything about their types and predicates, and any
+  claim that says how facts are read, never reaches the store unless adopted. So no reader of the store has
+  to remember to ignore it. `onto:scope` cannot be adopted.
+- **Versions only go forward.** The version held is in the source's state. A file replaces
+  it if its number is higher, and if it is the next one, if it names the hash of the one held.
+- **What is withheld leaves no trace.** The file holds no count of what was left out, and a change
+  to withheld facts alone makes no new version.
 
 ## Sources and sync
 
@@ -206,11 +225,12 @@ trait Source { fn info(&self) -> SourceInfo; fn fetch(&self, cursor: Option<&str
 | `pack` | A directory of YAML in the repository (`.ontology/`). Committed files default to `reviewed`. |
 | `wiki` | A markdown wiki: an llm-wiki topic (its compiled `wiki/` articles, not `raw/`), an Obsidian vault or `docs/`. Each article is a `Document` whose claims are about the article itself, so it cannot conflict with or override a team fact. Links and tags that name an entity become `about`, links to other articles `links_to`. Claims carry the source's authority (`inferred` by default). Synced after the other sources, so links match what they hold. Not in the digest. |
 | `skos` | A business glossary in a SKOS file (Turtle or JSON-LD), in the words the packs map with `maps_to`. A term's id is its address, so names that are alike never merge two terms. Nothing the file points to is fetched. Synced after the packs. Behind the `skos` feature, which brings the only RDF parsers; writing SKOS needs none. |
+| `borrowed` | Another team's facts, from a file they published. Its id is `team/source`, and no other kind may have a `/`, so a team's facts are never taken for another's. See [below](#facts-between-teams). |
 | `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. Its `role` says whether its facts are the team's, structure or background. |
 
 Kinds are looked up in a registry (`teialo_workspace::kinds`), and a host can
 register its own. The core never asks which kind a source is, only what the kind
-declares: its role (the team's facts, structure or background), the command it runs,
+declares: its role (the team's facts, structure, background or another team's), the command it runs,
 and whether it can be pinned or written to. [PLUGINS.md](PLUGINS.md) is the guide.
 
 `teialo wiki build <dir>` renders the store the other way: Markdown pages per

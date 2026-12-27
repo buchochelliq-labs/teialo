@@ -15,8 +15,25 @@ pub struct Config {
     pub context: ContextConfig,
     #[serde(default)]
     pub export: ExportConfig,
+    #[serde(default)]
+    pub team: TeamConfig,
     #[serde(default, rename = "source")]
     pub sources: Vec<SourceConfig>,
+}
+
+/// Who this team is to the others it shares facts with: see [`crate::sharing`].
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamConfig {
+    /// Shown to the other teams with every fact this team publishes.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// What the name is in ids; made from it by default.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// The folder the teams share, relative to the workspace root.
+    #[serde(default)]
+    pub shared: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

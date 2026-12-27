@@ -6,6 +6,7 @@ mod add;
 mod agents;
 mod app;
 mod review;
+mod share;
 mod ui;
 
 use anyhow::{Context, Result, bail};
@@ -109,6 +110,15 @@ enum Command {
     ///
     /// teialo add "Refund policy" "Applies to" "Orders under 30 days old" --kind Policy
     Add(add::Args),
+    /// Share one source with the other teams, as a file in the folder you share.
+    /// Shows what they would get, then asks.
+    ///
+    /// teialo publish repo
+    Publish(share::Publish),
+    /// Use what another team published. Shows what it would bring, then asks.
+    ///
+    /// teialo borrow analytics/repo
+    Borrow(share::Borrow),
     /// Check that the code behind recorded facts is still what a person confirmed.
     /// Exits with 1 when some of it changed.
     Check {
@@ -666,6 +676,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Add(args) => return add::run(&graph, args),
+        Command::Publish(args) => return share::publish(&graph, args),
+        Command::Borrow(args) => return share::borrow(&graph, args),
         Command::Trust { source } => match workspace.trust(&source)? {
             Some(command) => {
                 done(&format!("Trusted `{source}` to run {command:?} on this machine. A change to this command in teialo.toml needs trusting again."))

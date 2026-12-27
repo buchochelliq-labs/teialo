@@ -19,6 +19,7 @@ use teialo_workspace::compact;
 use teialo_workspace::graph::{Basis, Cited, CodeState, Excerpt, PlannedFact};
 use teialo_workspace::meanings::WordMeanings;
 use teialo_workspace::proposals::ProposalRequest;
+use teialo_workspace::sharing::{Header, Kind, Offer};
 
 /// The console for standard output, when a person is reading it.
 pub fn stdout() -> Option<Console> {
@@ -155,6 +156,8 @@ pub fn status(sources: &[SourceState], disabled: &[String], pending: usize, widt
 
 /// A commit or content hash cut to 12 digits; anything else whole.
 fn short_version(version: &str) -> String {
+    // Another team's version has its number and date before the hash.
+    let version = version.split_once(" sha256:").map_or(version, |(name, _)| name);
     let (prefix, hash) = version.split_once(':').map_or(("", version), |(algorithm, hash)| (&version[..=algorithm.len()], hash));
     if hash.len() >= 32 && hash.chars().all(|c| c.is_ascii_hexdigit()) { format!("{prefix}{}", &hash[..12]) } else { version.to_string() }
 }
@@ -190,6 +193,69 @@ pub fn counted(things: &BTreeMap<String, usize>) -> Table {
     let mut rows = table(&[("Exported", Column::Text), ("How many", Column::Number)]);
     for (name, n) in things {
         rows.add_row_text(vec![text(name, "bold cyan"), text(&n.to_string(), "")]);
+    }
+    rows
+}
+
+/// `a, b and 3 more`, safe to print.
+pub fn some(names: &[String], most: usize) -> String {
+    let shown = names.iter().take(most).map(|n| safe(n).replace('\n', " ")).collect::<Vec<_>>().join(", ");
+    if names.len() > most { format!("{shown} and {} more", names.len() - most) } else { shown }
+}
+
+/// `teialo publish` and `teialo borrow`: what is in a file, by kind of thing.
+pub fn kinds(kinds: &[Kind], head: &str) -> Table {
+    let mut rows = table(&[(head, Column::Text), ("How many", Column::Number), ("Facts", Column::Number), ("Which", Column::Text)]);
+    for kind in kinds {
+        rows.add_row_text(vec![
+            text(&kind.name, "bold cyan"),
+            text(&kind.things.len().to_string(), ""),
+            text(&kind.facts.to_string(), ""),
+            text(&some(&kind.things, 6), "dim"),
+        ]);
+    }
+    rows
+}
+
+/// What a published file is to this team.
+pub fn state(offer: &Offer) -> String {
+    match (&offer.header, offer.borrowed, offer.held) {
+        (None, ..) => "cannot be read".into(),
+        (_, false, _) => "not borrowed".into(),
+        (Some(h), true, Some(held)) if held < h.version => format!("you have version {held}: sync"),
+        (_, true, None) => "borrowed: sync".into(),
+        _ => "borrowed".into(),
+    }
+}
+
+/// `teialo borrow`: what the other teams have published.
+pub fn offers(offers: &[Offer]) -> Table {
+    let mut rows = table(&[
+        ("Published", Column::Text),
+        ("Team", Column::Text),
+        ("Facts", Column::Number),
+        ("Version", Column::Number),
+        ("As of", Column::Short),
+        ("Here", Column::Text),
+    ]);
+    for offer in offers {
+        let head = offer.header.as_ref();
+        let part = |f: &dyn Fn(&Header) -> String| text(&head.map(f).unwrap_or_default(), "");
+        let style = if head.is_none() {
+            "bold red"
+        } else if state(offer).ends_with("sync") {
+            "yellow"
+        } else {
+            "dim"
+        };
+        rows.add_row_text(vec![
+            text(&offer.id, "bold cyan"),
+            part(&|h| h.team.clone()),
+            part(&|h| h.facts.to_string()),
+            part(&|h| h.version.to_string()),
+            part(&|h| h.day().to_string()),
+            text(&state(offer), style),
+        ]);
     }
     rows
 }

@@ -184,7 +184,10 @@ pub fn overview(workspace: &Workspace, store: &dyn Store, health: Health, req: O
             let aliases = view.property(vocab::ALIAS).map(|p| p.values.iter().map(|v| compact::object(&v.object)).collect()).unwrap_or_default();
             concepts.push(Concept { id: subject.clone(), label: label.clone(), aliases });
         }
-        if behaviours.always_on().any(|(section, _)| type_ids.iter().any(|t| section.types.contains(*t))) {
+        // As in `team_wide_standards`, another team's rules are not ours.
+        let own = view.property(vocab::TYPE).into_iter().flat_map(|p| &p.values).filter(|v| !crate::sharing::only_others(&v.sources));
+        let own_types: Vec<&str> = own.filter_map(|v| v.object.entity()).collect();
+        if behaviours.always_on().any(|(section, _)| own_types.iter().any(|t| section.types.contains(*t))) {
             standards.push(Standard { id: subject.clone(), label, definition: definition(&view, STANDARD_DEFINITION_CHARS, true) });
         }
         entity_types.insert(subject, types);
@@ -371,7 +374,11 @@ pub fn team_wide_standards(workspace: &Workspace, store: &dyn Store, as_of: Opti
     let mut candidates = Vec::new();
     let mut refined: BTreeSet<String> = BTreeSet::new();
     for id in ids {
-        let view = resolver.resolve_entity(&id, &store.records_about(&id)?, &schema);
+        // Only what this team says: another cannot put its rules in every
+        // answer here, or take one of ours out.
+        let mut records = store.records_about(&id)?;
+        records.retain(|r| !crate::sharing::is_borrowed(&r.provenance.source_id));
+        let view = resolver.resolve_entity(&id, &records, &schema);
         let types = view.entities(vocab::TYPE);
         let Some((_, always_on)) = behaviours.always_on().find(|(section, _)| types.iter().any(|t| section.types.contains(*t))) else { continue };
         // Scoped ones reach agents through their relationships. One that

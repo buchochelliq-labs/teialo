@@ -43,6 +43,11 @@ impl Server {
                 evidence: Vec::new(),
             })
             .unwrap();
+        Self { graph: agents, ..Self::over(graph, dir) }
+    }
+
+    fn over(graph: Graph, dir: tempfile::TempDir) -> Self {
+        let agents = graph.with_workspace(Workspace::load(dir.path()).unwrap());
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -190,4 +195,46 @@ entities:
     assert_eq!(server.api("thing?id=report%3Aone", None).1["mixed"].as_array().unwrap().len(), 1);
     assert_eq!(server.api("meaning", Some(json!({ "word": "word:client", "meaning": null }))).0, 200);
     assert_eq!(word()["by"], "nobody");
+}
+
+#[test]
+fn facts_are_shared_and_borrowed_only_as_shown() {
+    let server = Server::start();
+    let (_, teams) = server.api("teams", None);
+    assert!(teams["problem"].as_str().unwrap().contains("whose facts these are") && teams["team"].is_null(), "{teams}");
+    drop(server);
+
+    // Two teams on one shared folder; the settings are read when it starts.
+    let (ours, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let shared = tempfile::tempdir().unwrap();
+    let open = |dir: &std::path::Path, name: &str, pack: &str| {
+        let settings = format!("[team]\nname = {name:?}\nshared = {:?}\n", shared.path());
+        std::fs::write(dir.join("teialo.toml"), settings + "[[source]]\nid = \"repo\"\nlayer = \"repository\"\nkind = \"pack\"\npath = \".ontology\"\n")
+            .unwrap();
+        std::fs::create_dir(dir.join(".ontology")).unwrap();
+        std::fs::write(dir.join(".ontology/pack.yaml"), pack).unwrap();
+        let graph = Graph::new(Workspace::load(dir).unwrap(), MemoryStore::new());
+        graph.sync(&Default::default()).unwrap();
+        graph
+    };
+    let analytics = open(theirs.path(), "Analytics", &PACK.replace("concept:customer", "concept:churn").replace("Customer", "Churn"));
+    analytics.publish(&analytics.plan_publication("repo", None, false).unwrap()).unwrap();
+    let server = Server::over(open(ours.path(), "Finance", PACK), ours);
+
+    let (_, teams) = server.api("teams", None);
+    assert_eq!((teams["team"]["name"].as_str(), teams["offers"][0]["here"].as_str()), (Some("Finance"), Some("not borrowed")), "{teams}");
+    let (_, plan) = server.api("publish", Some(json!({ "id": "repo" })));
+    assert!(!shared.path().join("finance").exists(), "looking writes nothing");
+    assert_eq!(server.api("publish", Some(json!({ "id": "repo", "agreed": "other" }))).0, 400);
+    assert!(!shared.path().join("finance").exists(), "only what was shown is shared");
+    assert_eq!(server.api("publish", Some(json!({ "id": "repo", "agreed": plan["sha256"] }))).0, 200);
+    assert!(shared.path().join("finance/repo.jsonl").exists());
+
+    let (_, loan) = server.api("borrow", Some(json!({ "id": "analytics/repo" })));
+    assert_eq!(server.api("teams", None).1["offers"][0]["borrowed"], false);
+    assert_eq!(server.api("borrow", Some(json!({ "id": "analytics/repo", "agreed": loan["sha256"] }))).0, 200);
+    let (_, churn) = server.api("thing?id=concept%3Achurn", None);
+    let source = &churn["properties"][0]["facts"][0]["sources"][0];
+    assert_eq!((source["by"].as_str(), source["borrowed"].as_bool()), (Some("Analytics"), Some(true)), "{churn}");
+    assert_eq!(server.api("teams", None).1["offers"][0]["here"], "borrowed");
 }

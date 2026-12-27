@@ -2,7 +2,7 @@
 //!
 //! A [`SourceKind`] turns a `[[source]]` table into a [`ConfiguredSource`],
 //! which opens a [`Source`] at every sync. [`SourceKinds`] holds the kinds a
-//! workspace knows: `pack`, `git`, `wiki` and `command` by default, `skos` with
+//! workspace knows: `pack`, `git`, `wiki`, `command` and `borrowed` by default, `skos` with
 //! the feature of that name, and any a host registers. `docs/PLUGINS.md` is the guide for authors.
 //!
 //! Sync, not the kind, keeps these guarantees for every source:
@@ -128,6 +128,10 @@ pub enum SourceRole {
     /// in the digest. Synced after the others, so its links can be matched
     /// against what they hold.
     Background,
+    /// Another team's facts, which only a source with a `team/source` id can
+    /// have: see [`crate::sharing`]. In agents' answers, with the team named,
+    /// but not in the digest.
+    Borrowed,
 }
 
 /// One source of `teialo.toml`, its settings read.
@@ -160,6 +164,13 @@ pub trait ConfiguredSource: Send + Sync {
         false
     }
 
+    /// Whether each person syncs it with their own access, so that another may
+    /// not be allowed to see all of it. It is then not published to other teams
+    /// unless the person insists.
+    fn own_access(&self) -> bool {
+        true
+    }
+
     /// The pack directory accepted proposals can be written to, relative to the
     /// workspace root.
     fn pack_dir(&self) -> Option<&str> {
@@ -187,10 +198,7 @@ impl SourceContext<'_> {
     /// A path from `teialo.toml`: relative to the workspace root, or to the
     /// home directory with a leading `~/` (where llm-wiki keeps its hub).
     pub fn resolve_path(&self, path: &str) -> PathBuf {
-        match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
-            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
-            _ => self.root.join(path),
-        }
+        self.workspace.resolve_path(path)
     }
 
     /// A directory of this source's own, never committed, for clones and
@@ -282,11 +290,13 @@ fn configure<T: ConfiguredSource + DeserializeOwned + 'static>(table: &toml::Tab
     Ok(Box::new(settings::<T>(table)?))
 }
 
-const BUILT_IN: [BuiltIn; 4] = [
+const BUILT_IN: [BuiltIn; 5] = [
     BuiltIn { name: "pack", configure: configure::<Pack>, local_settings: &[] },
     BuiltIn { name: "git", configure: configure::<Git>, local_settings: &[] },
     BuiltIn { name: "wiki", configure: configure::<Wiki>, local_settings: &[] },
     BuiltIn { name: "command", configure: configure::<Command>, local_settings: &["command"] },
+    // Where the shared place is can differ between machines.
+    BuiltIn { name: crate::sharing::KIND, configure: configure::<crate::sharing::Borrowed>, local_settings: &["path"] },
 ];
 
 /// A pack directory, relative to the workspace root.
@@ -298,6 +308,10 @@ struct Pack {
 impl ConfiguredSource for Pack {
     fn open(&self, cx: &SourceContext) -> Result<Box<dyn Source>> {
         Ok(Box::new(PackSource::new(&cx.info.id, cx.info.layer, cx.root.join(&self.path))))
+    }
+
+    fn own_access(&self) -> bool {
+        false
     }
 
     fn pack_dir(&self) -> Option<&str> {
@@ -432,7 +446,7 @@ mod tests {
         let mut kinds = SourceKinds::default();
         assert!(kinds.register(BUILT_IN[0]).unwrap_err().to_string().contains("already registered"));
         let error = kinds.get("sharepoint").err().unwrap().to_string();
-        assert!(error.contains("`sharepoint` (known: command, git, pack, "), "{error}");
+        assert!(error.contains("`sharepoint` (known: borrowed, command, git, pack, "), "{error}");
         assert!(SourceKinds::empty().get("pack").is_err());
     }
 }

@@ -108,6 +108,10 @@ impl ConfiguredSource for Skos {
         Ok(Box::new(SkosSource { info: cx.info.clone(), file: cx.resolve_path(&self.path), config: self.clone(), words }))
     }
 
+    fn own_access(&self) -> bool {
+        false
+    }
+
     fn after_vocabulary(&self) -> bool {
         true
     }
