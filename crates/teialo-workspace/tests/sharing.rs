@@ -320,6 +320,27 @@ fn a_loan_is_looked_at_first() {
     assert!(graph.look_at_loan("analytics/repo").unwrap_err().to_string().contains("already borrowed"));
 }
 
+/// The other team may publish while a person reads what they would get.
+#[test]
+fn what_was_looked_at_is_what_is_borrowed() {
+    let teams = Teams::new();
+    teams.publish();
+    let store = MemoryStore::new();
+    let (graph, _) = teams.synced("Finance", &store);
+    let loan = graph.look_at_loan("analytics/repo").unwrap();
+    teams.pack("Analytics", &ANALYTICS.replace("label: Customer,", "label: Account,"));
+    teams.publish();
+
+    graph.borrow_facts(&loan).unwrap();
+    let graph = graph.with_workspace(Workspace::load(teams.root("Finance")).unwrap());
+    let held = facts(&graph, "analytics/repo");
+    assert_eq!(held.len(), loan.facts);
+    assert!(held.iter().any(|f| f.contains("Customer")) && !held.iter().any(|f| f.contains("Account")), "{held:#?}");
+
+    graph.sync(&Default::default()).unwrap();
+    assert!(facts(&graph, "analytics/repo").iter().any(|f| f.contains("Account")), "the next sync gets the newer version");
+}
+
 #[test]
 fn only_a_borrowed_source_can_look_like_one() {
     let teams = Teams::new();

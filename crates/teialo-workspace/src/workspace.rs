@@ -407,6 +407,11 @@ impl Workspace {
             background: &self.sources_with_role(SourceRole::Background),
             pinned: pin.filter(|_| locked).map(|p| p.commit.clone()),
         })?;
+        self.fetch(store, config, &*source)
+    }
+
+    /// Replace what `store` has of one source with what `source` gives now.
+    pub(crate) fn fetch(&self, store: &mut dyn Store, config: &SourceConfig, source: &dyn Source) -> Result<(Option<String>, usize, Vec<String>)> {
         let retrieved_at = self.now();
         let (mut records, mut notes) = (Vec::new(), Vec::new());
         let mut cursor: Option<String> = None;

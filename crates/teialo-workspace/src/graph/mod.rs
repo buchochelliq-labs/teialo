@@ -766,12 +766,13 @@ impl Graph {
         self.read(|ws, store| sharing::look(ws, store, from).map_err(invalid_request))
     }
 
-    /// Add a loan to `teialo.toml`: a workspace loaded from then on has it.
+    /// Add a loan to `teialo.toml`, and the facts that were looked at to the
+    /// store. A workspace loaded from then on has it as a source.
     pub fn borrow_facts(&self, loan: &Loan) -> Result<()> {
         if self.view.is_some() {
             return Err(GraphError::Config("this is one reader's graph, which only reads: borrow with the graph it came from".into()));
         }
-        Ok(sharing::borrow(&self.shared.workspace, loan)?)
+        Ok(sharing::borrow(&self.shared.workspace, &mut **self.change()?, loan)?)
     }
 
     /// The proposals waiting for a decision, each with what the graph says now.

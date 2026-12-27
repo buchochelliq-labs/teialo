@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::{Result, bail};
 use teialo_workspace::sharing::Loan;
-use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace};
+use teialo_workspace::{Graph, Workspace};
 
 use crate::{add, done, note, ui};
 
@@ -120,16 +120,10 @@ pub fn borrow(graph: &Graph, args: Borrow) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Add the loan to `teialo.toml` and sync it. The graph that has it.
+/// Borrow the facts that were shown. The graph that has them as a source.
 pub fn start(graph: &Graph, loan: &Loan) -> Result<Graph> {
     graph.borrow_facts(loan)?;
-    let graph = graph.with_workspace(Workspace::load(&graph.workspace().root)?);
-    for report in graph.sync(&SyncOptions { only: Some(vec![loan.id.clone()]), ..Default::default() })? {
-        if let SyncOutcome::Failed { error, .. } = report.outcome {
-            bail!("`{}` is in teialo.toml, but did not sync: {error}", loan.id);
-        }
-    }
-    Ok(graph)
+    Ok(graph.with_workspace(Workspace::load(&graph.workspace().root)?))
 }
 
 fn offers(graph: &Graph) -> Result<ExitCode> {

@@ -154,6 +154,11 @@ impl Published {
         Ok(Self { facts: facts.collect::<std::result::Result<_, String>>()?, sha256: trailer.sha256, header })
     }
 
+    fn page(&self, info: &SourceInfo, adopt: &[String]) -> Page {
+        let (records, notes) = self.records(&info.id, info.layer, adopt);
+        Page { records, version: Some(self.version()), notes, ..Page::default() }
+    }
+
     /// The version as a source has it: `v2 of 2026-01-31 sha256:…`.
     pub fn version(&self) -> String {
         format!("v{} of {} sha256:{}", self.header.version, self.header.day(), self.sha256)
@@ -304,8 +309,23 @@ impl Source for BorrowedSource {
         if let Some(held) = &self.held {
             published.follows(held).map_err(|e| invalid(format!("{}: {e}", self.path.display())))?;
         }
-        let (records, notes) = published.records(&self.info.id, self.info.layer, &self.adopt);
-        Ok(Page { records, version: Some(published.version()), notes, ..Page::default() })
+        Ok(published.page(&self.info, &self.adopt))
+    }
+}
+
+/// The file as it was when a person looked at it.
+struct Seen<'a> {
+    info: SourceInfo,
+    published: &'a Published,
+}
+
+impl Source for Seen<'_> {
+    fn info(&self) -> SourceInfo {
+        self.info.clone()
+    }
+
+    fn fetch(&self, _cursor: Option<&str>) -> std::result::Result<Page, SourceError> {
+        Ok(self.published.page(&self.info, &[]))
     }
 }
 
@@ -603,6 +623,8 @@ pub struct Loan {
     pub settings: Vec<String>,
     #[serde(skip)]
     path: String,
+    #[serde(skip)]
+    published: Published,
 }
 
 /// The path to write in `teialo.toml`, and the file: `from` is a path, or the
@@ -656,18 +678,28 @@ pub(crate) fn look(workspace: &Workspace, store: &dyn Store, from: &str) -> Resu
     }
     let settings = published.settings().keys().map(|id| id.to_string()).collect();
     let kinds = kinds(records.iter().map(|r| &r.claim), store, workspace)?;
-    Ok(Loan { sha256: published.sha256, id, facts: records.len(), kinds, shared, disagreements, settings, path: written, header: published.header })
+    let (sha256, header) = (published.sha256.clone(), published.header.clone());
+    Ok(Loan { sha256, header, id, facts: records.len(), kinds, shared, disagreements, settings, path: written, published })
 }
 
-/// Add what [`look`] found to `teialo.toml`. It is there from the next sync.
-pub(crate) fn borrow(workspace: &Workspace, loan: &Loan) -> Result<()> {
+/// Add what [`look`] found to `teialo.toml` and to `store`: those facts, also
+/// when the file has changed since. The next sync gets what it has by then.
+pub(crate) fn borrow(workspace: &Workspace, store: &mut dyn Store, loan: &Loan) -> Result<()> {
     let config = workspace.root.join(CONFIG_FILE);
-    let text = std::fs::read_to_string(&config)?;
+    let before = std::fs::read_to_string(&config)?;
     // A JSON string is a valid TOML string.
     let table = format!("[[source]]\nid = {}\nlayer = \"central\"\nkind = \"{KIND}\"\npath = {}\n", json(&loan.id)?, json(&loan.path)?);
-    let text = format!("{}\n\n{table}", text.trim_end());
-    toml::from_str::<crate::config::Config>(&text).map_err(|e| WorkspaceError::Config(format!("{}: {e}", config.display())))?;
-    Ok(std::fs::write(config, text)?)
+    let text = format!("{}\n\n{table}", before.trim_end());
+    let settings = toml::from_str::<crate::config::Config>(&text).map_err(|e| WorkspaceError::Config(format!("{}: {e}", config.display())))?;
+    let source = settings.sources.last().expect("the one just added");
+    let info = SourceInfo { id: source.id.clone(), kind: source.kind.clone(), layer: source.layer };
+    // First the settings: a sync removes a source they do not have.
+    std::fs::write(&config, &text)?;
+    if let Err(error) = workspace.fetch(store, source, &Seen { info, published: &loan.published }) {
+        std::fs::write(&config, before)?;
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// `value` without what only other teams say.
