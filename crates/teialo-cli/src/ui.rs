@@ -185,6 +185,15 @@ pub fn exported(sources: &BTreeMap<String, usize>) -> Table {
     rows
 }
 
+/// What a `teialo export --format skos` holds, and how many.
+pub fn counted(things: &BTreeMap<String, usize>) -> Table {
+    let mut rows = table(&[("Exported", Column::Text), ("How many", Column::Number)]);
+    for (name, n) in things {
+        rows.add_row_text(vec![text(name, "bold cyan"), text(&n.to_string(), "")]);
+    }
+    rows
+}
+
 /// `teialo search`: each hit with a short summary of the entity.
 pub fn search(hits: &[(String, Option<String>, f64)]) -> Table {
     let mut rows = table(&[("Entity", Column::Text), ("What it says", Column::Text), ("Score", Column::Number)]);

@@ -189,7 +189,7 @@ impl Source for Facts {
 
     fn fetch(&self, _cursor: Option<&str>) -> Result<Page, SourceError> {
         let version = format!("sha256:{}", teialo_core::digest::canonical_digest(&self.records));
-        Ok(Page { records: self.records.clone(), next_cursor: None, version: Some(version) })
+        Ok(Page { records: self.records.clone(), version: Some(version), ..Page::default() })
     }
 }
 

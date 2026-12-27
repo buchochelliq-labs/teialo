@@ -15,7 +15,8 @@ From Python, the same graph is the `teialo` package
 
 Without default features the crate is the library alone. It has no
 command-line parsing, terminal drawing, async runtime, MCP or SQLite, and no C
-code. Add the `sqlite` feature to keep records in a SQLite file.
+code. Add the `sqlite` feature to keep records in a SQLite file, and `skos` to
+read glossaries (`kind = "skos"`).
 
 ## A graph from your own sources
 
@@ -79,6 +80,7 @@ are these methods, so an agent and your program get the same answer.
 | `digest` | The team's facts as Markdown, to give a model before it starts |
 | `wiki_pages` | The graph as wiki pages: Markdown by path |
 | `export_jsonld` | The graph as [JSON-LD](VOCABULARY.md), written to a file or anything else that is `Write` |
+| `export_skos` | The glossary alone, as [SKOS](VOCABULARY.md#skos-alone), and what SKOS has no way to say |
 
 A `Graph` can be shared between threads (`Arc<Graph>`); calls wait for one
 another. To serve the same graph over MCP as well, give it to

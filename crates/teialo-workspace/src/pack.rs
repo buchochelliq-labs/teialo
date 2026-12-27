@@ -438,7 +438,7 @@ impl Source for PackSource {
 
     fn fetch(&self, _cursor: Option<&str>) -> Result<Page, SourceError> {
         let (records, hash) = self.load()?;
-        Ok(Page { records, next_cursor: None, version: Some(self.version.clone().unwrap_or(hash)) })
+        Ok(Page { records, version: Some(self.version.clone().unwrap_or(hash)), ..Page::default() })
     }
 }
 
@@ -486,7 +486,7 @@ impl Source for PackText {
             let file: PackFile = serde_norway::from_str(text).map_err(|e| pack.invalid(format!("{name}: {e}")))?;
             pack.expand(name, file, authority, &mut records)?;
         }
-        Ok(Page { records, next_cursor: None, version: Some(format!("sha256:{}", hex_sha256(&hash_input))) })
+        Ok(Page { records, version: Some(format!("sha256:{}", hex_sha256(&hash_input))), ..Page::default() })
     }
 }
 

@@ -4,6 +4,9 @@ pub const TYPE: &str = "onto:type";
 pub const LABEL: &str = "onto:label";
 pub const DEFINITION: &str = "onto:definition";
 pub const ALIAS: &str = "onto:alias";
+/// A name to find a thing by that is not shown as one of its names, such as a
+/// common misspelling.
+pub const HIDDEN_ALIAS: &str = "onto:hidden_alias";
 pub const SUBTYPE_OF: &str = "onto:subtype_of";
 pub const CARDINALITY: &str = "onto:cardinality";
 pub const RANGE: &str = "onto:range";
@@ -28,4 +31,11 @@ pub const PREDICATE_TYPE: &str = "onto:Predicate";
 pub const TYPE_TYPE: &str = "onto:Type";
 
 /// Predicates whose literal values are indexed for search.
-pub const SEARCHABLE: &[&str] = &[LABEL, DEFINITION, ALIAS];
+pub const SEARCHABLE: &[&str] = &[LABEL, DEFINITION, ALIAS, HIDDEN_ALIAS];
+
+/// What `id` is a part of: `model.orders` for the column `model.orders#net`.
+/// An address (`https://…`, `urn:…`) names one thing whatever is in it.
+pub fn whole(id: &str) -> Option<&str> {
+    let address = ["https://", "http://", "urn:"].iter().any(|scheme| id.starts_with(scheme));
+    id.split_once('#').filter(|_| !address).map(|(whole, _)| whole)
+}

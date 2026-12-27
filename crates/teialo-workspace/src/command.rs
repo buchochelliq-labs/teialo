@@ -94,7 +94,7 @@ impl Source for CommandSource {
             records.push(Record { claim: parsed.claim, provenance });
         }
         let version = version.unwrap_or_else(|| format!("sha256:{}", hex_sha256(stdout.as_bytes())));
-        Ok(Page { records, next_cursor: None, version: Some(version) })
+        Ok(Page { records, version: Some(version), ..Page::default() })
     }
 }
 

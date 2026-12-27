@@ -91,6 +91,13 @@ def test_the_graph_can_be_taken_out_as_json_ld():
         cases.export_jsonld(sources=["nope"])
 
 
+def test_a_glossary_goes_out_as_skos():
+    schema = "types: [{ id: Term, maps_to: 'skos:Concept' }]\nentities: [{ id: churn, type: Term, label: Churn, properties: { owner: Ann } }]\n"
+    text, report = teialo.Graph([teialo.Pack("words", yaml=schema)]).export_skos(base="https://firm.example/")
+    assert '<https://firm.example/churn>\n    a skos:Concept ;\n    skos:prefLabel "Churn" ;' in text
+    assert (report["terms"], report["own_words"]) == (1, {"owner": 1})
+
+
 def test_a_pack_can_be_a_directory(tmp_path):
     (tmp_path / "schema.yaml").write_text(PACK)
     cases = teialo.Graph([firm(), teialo.Pack("legal-case", path=tmp_path)])

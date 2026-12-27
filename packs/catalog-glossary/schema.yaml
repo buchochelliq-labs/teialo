@@ -126,6 +126,57 @@ predicates:
     cardinality: many
     range: Glossary
     maps_to: skos:inScheme
+  - id: top_term_of
+    label: top term of
+    definition: The glossary in which a term is one of the broadest.
+    cardinality: many
+    range: Glossary
+    maps_to: skos:topConceptOf
+  - id: scope_note
+    label: scope note
+    definition: What a term covers and what it does not.
+    cardinality: many
+    range: literal
+    maps_to: skos:scopeNote
+  - id: example
+    label: example
+    cardinality: many
+    range: literal
+    maps_to: skos:example
+  - id: code
+    label: code
+    definition: A code the term is known by in its glossary, such as FIN-042.
+    cardinality: many
+    range: literal
+    maps_to: skos:notation
+  # Links to terms of other glossaries. Neither term takes on the other's facts.
+  - id: same_as
+    label: same as
+    definition: >-
+      The term of another glossary that means exactly the same. It carries over:
+      if A is the same as B, and B as C, then A is the same as C.
+    cardinality: many
+    maps_to: skos:exactMatch
+  - id: close_to
+    label: close to
+    definition: A term of another glossary that can stand in for this one in some uses.
+    cardinality: many
+    maps_to: skos:closeMatch
+  - id: broader_elsewhere
+    label: broader in another glossary
+    definition: A broader term of another glossary.
+    cardinality: many
+    maps_to: skos:broadMatch
+  - id: narrower_elsewhere
+    label: narrower in another glossary
+    definition: A narrower term of another glossary.
+    cardinality: many
+    maps_to: skos:narrowMatch
+  - id: related_elsewhere
+    label: related in another glossary
+    definition: A related term of another glossary.
+    cardinality: many
+    maps_to: skos:relatedMatch
   # SKOS has no status.
   - id: term_status
     label: term status

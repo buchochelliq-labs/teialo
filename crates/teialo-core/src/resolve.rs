@@ -76,7 +76,7 @@ impl Schema {
             return *c;
         }
         match predicate {
-            vocab::TYPE | vocab::ALIAS | vocab::SUBTYPE_OF => Cardinality::Many,
+            vocab::TYPE | vocab::ALIAS | vocab::HIDDEN_ALIAS | vocab::SUBTYPE_OF => Cardinality::Many,
             vocab::LABEL | vocab::DEFINITION | vocab::CARDINALITY | vocab::RANGE => Cardinality::One,
             _ if object.entity().is_some() => Cardinality::Many,
             _ => Cardinality::One,

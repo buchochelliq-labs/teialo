@@ -68,6 +68,7 @@ pub use crate::export::{ExportReport, ExportRequest};
 use crate::issues::{self, Scope};
 use crate::meanings::{Meanings, WordMeanings};
 pub use crate::proposals::{Proposal, ProposalRequest};
+pub use crate::skos::SkosReport;
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
 use crate::{SourceRole, add, compact, evidence, meanings, proposals, wiki};
 
@@ -278,7 +279,7 @@ impl Source for FixedSource {
 
     fn fetch(&self, _cursor: Option<&str>) -> std::result::Result<Page, SourceError> {
         let version = format!("sha256:{}", teialo_core::digest::canonical_digest(&self.records));
-        Ok(Page { records: self.records.clone(), next_cursor: None, version: Some(version) })
+        Ok(Page { records: self.records.clone(), version: Some(version), ..Page::default() })
     }
 }
 
@@ -717,6 +718,14 @@ impl Graph {
         Ok(ExportReport { withheld, ..crate::export::jsonld(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
     }
 
+    /// Write the team's glossary to `out` as SKOS, in Turtle: see
+    /// [`crate::skos`]. What the graph answers now, with nothing `onto:scope`
+    /// limits. The report says what SKOS has no way to say.
+    pub fn export_skos(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<SkosReport> {
+        let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
+        Ok(SkosReport { withheld, ..crate::skos::write::turtle(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
+    }
+
     /// The proposals waiting for a decision, each with what the graph says now.
     pub fn pending_proposals(&self) -> Result<Vec<PendingProposal>> {
         self.read(|ws, store| {
@@ -1118,7 +1127,7 @@ impl Graph {
                 let hits: Vec<String> = store.search(term, 20)?.into_iter().map(|h| h.id).filter(|id| !hidden_issues.contains(id)).collect();
                 let (articles, entities): (Vec<String>, Vec<String>) = hits.into_iter().partition(|id| id.starts_with("wiki:"));
                 // Prefer models and concepts; columns only when nothing else matches.
-                let best: Vec<String> = entities.iter().filter(|id| !id.contains('#')).take(3).cloned().collect();
+                let best: Vec<String> = entities.iter().filter(|id| vocab::whole(id).is_none()).take(3).cloned().collect();
                 let best = if best.is_empty() { entities.into_iter().take(3).collect() } else { best };
                 if best.is_empty() && articles.is_empty() {
                     not_found.push(term.clone());

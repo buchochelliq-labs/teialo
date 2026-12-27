@@ -168,7 +168,7 @@ impl Source for PySource {
         })
         .map_err(|e| failed(e.to_string()))?;
         let version = format!("sha256:{}", teialo_core::digest::canonical_digest(&records));
-        Ok(Page { records, next_cursor: None, version: Some(version) })
+        Ok(Page { records, version: Some(version), ..Page::default() })
     }
 }
 
@@ -457,6 +457,18 @@ impl Graph {
             graph.export_jsonld(&ExportRequest { sources, base }, &mut out)?;
             Ok(String::from_utf8(out).expect("JSON is UTF-8"))
         })
+    }
+
+    /// The glossary as SKOS in Turtle, and what SKOS has no way to say. Facts
+    /// that a scope limits are left out.
+    #[pyo3(signature = (*, sources=None, base=None))]
+    fn export_skos<'py>(&self, py: Python<'py>, sources: Option<Vec<String>>, base: Option<String>) -> PyResult<(String, Bound<'py, PyAny>)> {
+        let (text, report) = self.ask(py, move |graph| {
+            let mut out = Vec::new();
+            let report = graph.export_skos(&ExportRequest { sources, base }, &mut out)?;
+            Ok((String::from_utf8(out).expect("Turtle is UTF-8"), report))
+        })?;
+        Ok((text, answer(py, &report)?))
     }
 
     /// Ask for a fact to be recorded. It is pending until a person accepts it.

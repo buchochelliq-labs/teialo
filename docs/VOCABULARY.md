@@ -25,7 +25,7 @@ that depends on trust, dates or qualifiers.
 
 | In Teialo | In the export |
 |---|---|
-| `onto:label`, `onto:alias`, `onto:definition` | `skos:prefLabel`, `skos:altLabel`, `skos:definition` |
+| `onto:label`, `onto:alias`, `onto:hidden_alias`, `onto:definition` | `skos:prefLabel`, `skos:altLabel`, `skos:hiddenLabel`, `skos:definition` |
 | `onto:type` | `rdf:type`, with the team's type and the standard term it maps to |
 | `onto:subtype_of` | `rdfs:subClassOf` |
 | the types `onto:Type` and `onto:Predicate` | `rdfs:Class` and `rdf:Property`, beside Teialo's own |
@@ -56,7 +56,7 @@ The packs in this repository map:
 | Pack | Mapped to |
 |---|---|
 | data-modelling | `BusinessConcept` → `skos:Concept`, `DataAsset` → `dcat:Dataset`, `refines` → `skos:broader`, `relates_to` → `skos:related`, `derived_from` → `prov:wasDerivedFrom` |
-| catalog-glossary | As data-modelling, and `Glossary` → `skos:ConceptScheme`, `in_glossary` → `skos:inScheme`, `Catalog` → `dcat:Catalog`, `Dataset` → `dcat:Dataset`, `theme` → `dcat:theme`, `in_catalog` and `in_dataset` → `dcterms:isPartOf`, `replaced_by` → `dcterms:isReplacedBy` |
+| catalog-glossary | As data-modelling, and `Glossary` → `skos:ConceptScheme`, `in_glossary` → `skos:inScheme`, `Catalog` → `dcat:Catalog`, `Dataset` → `dcat:Dataset`, `theme` → `dcat:theme`, `in_catalog` and `in_dataset` → `dcterms:isPartOf`, `replaced_by` → `dcterms:isReplacedBy`, `top_term_of` → `skos:topConceptOf`, `scope_note` → `skos:scopeNote`, `example` → `skos:example`, `code` → `skos:notation`, `same_as` → `skos:exactMatch`, `close_to` → `skos:closeMatch`, `broader_elsewhere`, `narrower_elsewhere` and `related_elsewhere` → `skos:broadMatch`, `skos:narrowMatch` and `skos:relatedMatch` |
 | software-architecture | `Term` → `skos:Concept`, `depends_on` → `dcterms:requires`, `supersedes` → `dcterms:replaces` |
 
 ## Names
@@ -75,12 +75,38 @@ your workspace: two teams' exports would seem to talk about the same things.
 
 - Every byte of the id's UTF-8 that is not a letter, a digit or one of `-._~:` is
   written as `%` and two capital hexadecimal digits. Decoding gives the id back.
-- An id that is itself an `http://` or `https://` address is used as it is.
+- An id that is itself an `http://` or `https://` address or a URN is used as it is,
+  unless it is under the base.
 - `onto:` ids are this page's terms: `onto:scope` is `…/VOCABULARY.md#scope`.
 - `<base>source/`, `<base>claim/` and `<base>agent/` hold sources, statements
   and people. No id can be there, as its `/` is encoded. A statement is
   named by its [claim id](CLAIM-IDS.md), so sources that agree use one name,
   each in its own graph.
+
+## SKOS alone
+
+`teialo export --format skos` writes [SKOS](https://www.w3.org/TR/skos-reference/) in
+[Turtle](https://www.w3.org/TR/turtle/), with the names above. It has the entities
+whose type, or a type that is a kind of, maps to a SKOS class, and the things
+with an address of their own that they link to. It says what is answered now,
+without sources:
+
+- A disagreement that a priority settles is written as settled. For one that is open,
+  neither side is, except that a term gets one of its names.
+- Predicates that map to no standard keep the team's own name.
+- An alternative name that is also the preferred one is left out: SKOS does not
+  allow both.
+
+A `skos` source reads the same mappings the other way, from Turtle, N-Triples or
+JSON-LD. Links said from the other side are turned round (`skos:narrower` to `skos:broader`,
+`skos:hasTopConcept` to `skos:topConceptOf`), and a top concept is also in its scheme.
+Without a `skos:prefLabel`, `rdfs:label` or `dcterms:title` gives the name, and
+without a `skos:definition`, `dcterms:description`. A second definition is kept as
+`skos:definition`, since a source has one definition in Teialo. An address under the workspace's
+base is one of its own ids; any other is the id itself. An `xsd:date` is read
+as text. Not read, and counted in what sync says: blank nodes, texts in other
+languages, addresses that are neither web addresses nor URNs, and this page's
+terms, which a glossary cannot set.
 
 ## Values
 
@@ -185,6 +211,10 @@ What a type's entities are for. See
 
 ### maps_to
 The standard term a type or predicate is a case of.
+
+### hidden_alias
+A name to find a thing by that is not shown as one of its names, such as a common
+misspelling. Exported as `skos:hiddenLabel`.
 
 ### scope
 Who may read a fact, or everything about an entity. Never in an export.

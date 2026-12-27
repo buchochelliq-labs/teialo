@@ -1,0 +1,41 @@
+# A glossary as another tool would write it: two languages, links from either
+# side, a collection, and words that no pack has.
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix fin: <https://finance.example.com/terms#> .
+
+fin:glossary a skos:ConceptScheme ;
+    dct:title "Finance glossary"@en , "Finanzglossar"@de ;
+    dct:description "The words finance uses."@en ;
+    dct:modified "2026-10-01"^^xsd:date ;
+    skos:hasTopConcept fin:revenue .
+
+fin:revenue a skos:Concept ;
+    skos:prefLabel "Revenue"@en , "Umsatz"@de ;
+    skos:altLabel "Sales"@en-US ;
+    skos:hiddenLabel "Revenu"@en ;
+    skos:definition "Money earned, before costs.\nNot cash received."@en ;
+    skos:notation "FIN-001" ;
+    skos:inScheme fin:glossary ;
+    skos:narrower fin:net-revenue ;
+    skos:exactMatch <https://other.example.com/id/42> .
+
+fin:net-revenue a skos:Concept ;
+    skos:prefLabel "Net revenue"@en ;
+    skos:definition "Revenue after refunds."@en ;
+    skos:broader fin:revenue ;
+    skos:inScheme fin:glossary ;
+    dct:creator [ dct:title "Someone" ] .
+
+fin:turnover a skos:Concept ;
+    skos:prefLabel "Umsatzerlös"@de ;
+    skos:inScheme fin:glossary ;
+    owl:deprecated true ;
+    dct:isReplacedBy fin:net-revenue ;
+    dct:isPartOf fin:glossary .
+
+fin:headline a skos:Collection ;
+    skos:prefLabel "Headline figures"@en ;
+    skos:member fin:revenue , fin:net-revenue .

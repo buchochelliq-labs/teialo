@@ -106,11 +106,11 @@ impl SqliteStore {
     }
 
     fn fts(&self, expression: &str, limit: usize) -> Result<Vec<SearchHit>> {
-        // Columns (`<asset id>#<column>`) rank after models and concepts: a model
+        // Columns (`<asset id>#<column>`, see `vocab::whole`) rank after models and concepts: a model
         // has many columns, which would otherwise crowd the entities themselves out.
         let mut stmt = self.conn.prepare(
             "SELECT entity_id, bm25(entity_text, 4.0, 1.0) AS score FROM entity_text WHERE entity_text MATCH ?1 \
-             ORDER BY instr(entity_id, '#') > 0, score, entity_id LIMIT ?2",
+             ORDER BY instr(entity_id, '#') > 0 AND entity_id NOT LIKE 'https://%' AND entity_id NOT LIKE 'http://%' AND entity_id NOT LIKE 'urn:%', score, entity_id LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![expression, limit as i64], |row| Ok(SearchHit { id: row.get(0)?, score: -row.get::<_, f64>(1)? }))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

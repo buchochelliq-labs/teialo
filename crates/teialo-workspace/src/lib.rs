@@ -19,6 +19,7 @@ pub mod lock;
 pub mod meanings;
 pub mod pack;
 pub mod proposals;
+pub mod skos;
 pub mod wiki;
 pub mod wikibuild;
 pub mod workspace;
