@@ -22,7 +22,7 @@ pub(crate) fn turtle(workspace: &Workspace, store: &dyn Store, request: &ExportR
     let sources: BTreeSet<String> = export::sources(store, request)?.into_iter().map(|s| s.source_id).collect();
     let now = workspace.now();
     let (schema, resolver, mappings) = (workspace.schema(store)?, workspace.resolver(Some(now.clone())), Mappings::load(workspace, store)?);
-    let writer = Writer { base, mappings, broader_types: broader_types(store)? };
+    let writer = Writer { base, mappings, broader_types: broader_types(store, &now)? };
 
     let mut report = SkosReport::default();
     let mut views: BTreeMap<String, EntityView> = BTreeMap::new();
@@ -69,11 +69,12 @@ pub(crate) fn turtle(workspace: &Workspace, store: &dyn Store, request: &ExportR
     Ok(report)
 }
 
-/// Type → the types it is directly a kind of.
-fn broader_types(store: &dyn Store) -> Result<BTreeMap<String, Vec<String>>> {
+/// Type → the types it is directly a kind of at `now`.
+fn broader_types(store: &dyn Store, now: &str) -> Result<BTreeMap<String, Vec<String>>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for record in store.records_with_predicate(vocab::SUBTYPE_OF)? {
-        if let (Some(broader), true) = (record.claim.object.entity(), record.provenance.authority != Authority::Proposed) {
+        let holds = record.provenance.authority != Authority::Proposed && record.claim.valid.holds_at(now);
+        if let (Some(broader), true) = (record.claim.object.entity(), holds) {
             out.entry(record.claim.subject.clone()).or_default().push(broader.to_string());
         }
     }

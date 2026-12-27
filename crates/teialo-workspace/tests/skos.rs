@@ -160,15 +160,34 @@ fn in_out_and_in_again_gives_the_same_facts() {
 /// SKOS lets a term have several of anything but names.
 #[test]
 fn several_values_are_no_disagreement() {
-    let text = format!("{FINANCE}\nfin:revenue skos:changeNote \"Reworded\"@en, \"Added\"@en ; skos:definition \"Income from sales.\"@en .\n");
+    let text = format!(
+        "{FINANCE}\nfin:revenue skos:changeNote \"Reworded\"@en, \"Added\"@en ; skos:definition \"Income from sales.\"@en ; skos:hiddenLabel \"Revnue\"@en .\n"
+    );
     let (first, _) = Team::new("finance.ttl", &text, &["catalog-glossary"], "").synced();
     let (out, report) = export(&first, Some("finance"));
     assert!(report.conflicts.is_empty(), "{report:?}");
-    for kept in ["\"Added\", \"Reworded\"", "\"Income from sales.\"", "\"Money earned, before costs."] {
+    for kept in ["\"Added\", \"Reworded\"", "\"Revenu\"", "\"Revnue\"", "\"Income from sales.\"", "\"Money earned, before costs."] {
         assert!(out.contains(kept), "{kept}\n{out}");
     }
     let (second, _) = Team::new("finance.ttl", &out, &["catalog-glossary"], "").synced();
     assert_eq!(facts(&first, "finance"), facts(&second, "finance"));
+}
+
+/// A type is a kind of term only while that holds.
+#[test]
+fn an_ended_kind_of_makes_no_term() {
+    let pack = |valid: &str| {
+        let facts = format!(
+            "types: [{{ id: Term, maps_to: 'skos:Concept' }}, {{ id: Measure }}]\nentities: [{{ id: churn, type: Measure, label: Churn }}]\nclaims:\n  - {{ subject: Measure, predicate: 'onto:subtype_of', object: {{ entity: Term }}, valid: {{ {valid} }} }}\n"
+        );
+        PackText::new("a", Layer::Repository).file("facts.yaml", facts)
+    };
+    for (valid, terms) in [("from: 2020-01-01", 1), ("until: 2020-01-01", 0), ("from: 2030-01-01", 0)] {
+        let graph = Graph::builder().source(pack(valid)).at("2026-01-01T00:00:00Z").build().unwrap();
+        graph.sync(&Default::default()).unwrap();
+        let (text, report) = export(&graph, None);
+        assert_eq!((report.terms, text.contains("Churn")), (terms, terms == 1), "{valid}\n{text}");
+    }
 }
 
 /// The team's own glossary goes out, and comes back under its own ids.
