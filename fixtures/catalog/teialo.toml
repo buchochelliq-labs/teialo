@@ -1,0 +1,20 @@
+# A team's own glossary and catalog, written by hand with the vocabulary in
+# packs/catalog-glossary and no data models. Tests replace REPLACED_BY_TESTKIT
+# with a central git repository.
+
+[resolution]
+mode = "priority"
+priority = ["repo", "central"]
+
+[[source]]
+id = "central"
+layer = "central"
+kind = "git"
+url = "REPLACED_BY_TESTKIT"
+path = "packs/catalog-glossary"
+
+[[source]]
+id = "repo"
+layer = "repository"
+kind = "pack"
+path = ".ontology"

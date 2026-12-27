@@ -1,0 +1,4 @@
+name = "catalog-glossary"
+version = "0.1.0"
+description = "The vocabulary for a team's own business glossary and data catalog. It holds no terms or datasets: those are the team's."
+authority = "declared"

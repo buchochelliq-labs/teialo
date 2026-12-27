@@ -1,0 +1,179 @@
+# Vocabulary for a team's own business glossary and data catalog. Adopt it,
+# add your own fields, or ignore it: Teialo's code knows none of these types.
+#
+# It works alone or together with `data-modelling`. A term is that pack's
+# `BusinessConcept` and a table its `DataAsset`, so with both packs there is one
+# list of terms, not two. What both packs declare is written the same way in
+# each (a test checks it), and so is never in conflict.
+#
+# `maps_to` names the standard term a type or predicate is a case of. Where
+# there is none that is always true, a comment says so.
+behaviours:
+  # As in data-modelling.
+  - section: Concepts
+    types: [BusinessConcept]
+    order: 10
+    glossary: { represented_by: represents }
+    meanings: { of: meaning_of, counted_by: counts, default: default_meaning }
+  - section: Columns
+    types: [Attribute]
+    order: 15
+    parts: true
+  - section: Models and other assets
+    dir: models
+    types: [DataAsset]
+    order: 20
+    ids: [model., source., seed.]
+  # This pack's own.
+  - section: Glossaries
+    types: [Glossary]
+    order: 12
+  - section: Catalogs
+    types: [Catalog]
+    order: 17
+  - section: Datasets
+    types: [Dataset]
+    order: 18
+
+types:
+  # As in data-modelling.
+  - id: BusinessConcept
+    label: Business concept
+    definition: A thing the business talks about, independent of any table.
+    maps_to: skos:Concept
+  - id: DataAsset
+    label: Data asset
+    definition: A physical artifact such as a table, view or dbt model.
+    maps_to: dcat:Dataset
+  - id: Attribute
+    label: Attribute
+    definition: A property of a data entity.
+  # This pack's own.
+  - id: Glossary
+    label: Glossary
+    definition: A set of business terms that one team or organisation looks after.
+    maps_to: skos:ConceptScheme
+  - id: Catalog
+    label: Catalog
+    definition: A list of datasets that one team or organisation looks after.
+    maps_to: dcat:Catalog
+  - id: Dataset
+    label: Dataset
+    definition: Data that is owned and shared as one thing. It can hold several tables.
+    maps_to: dcat:Dataset
+
+predicates:
+  # As in data-modelling. `refines` leads from a narrower term to the broader one.
+  - id: owned_by
+    label: owned by
+    definition: Team or person accountable for the concept or asset.
+    cardinality: one
+  - id: represents
+    label: represents
+    definition: A data entity or asset that implements a business concept.
+    cardinality: many
+    range: BusinessConcept
+  - id: relates_to
+    label: relates to
+    definition: A business relationship. Qualify with `cardinality` and `role`; not a foreign key.
+    cardinality: many
+    range: BusinessConcept
+    maps_to: skos:related
+  - id: refines
+    label: refines
+    definition: A narrower concept, standard or decision that builds on a broader one.
+    cardinality: many
+    maps_to: skos:broader
+  - id: meaning_of
+    label: meaning of
+    definition: One of the things teams mean by a word they use differently, such as buyer for customer.
+    cardinality: many
+    range: BusinessConcept
+  - id: counts
+    label: counts
+    definition: The concept that each unit of this measure or table counts. For a word with several meanings, the meaning.
+    cardinality: many
+    range: BusinessConcept
+  - id: default_meaning
+    label: default meaning
+    definition: >-
+      The meaning a word has for a team that has not chosen one. Only a central
+      pack can set it.
+    cardinality: one
+    range: BusinessConcept
+  - id: asset_kind
+    label: asset kind
+    definition: table, view, seed, snapshot or source.
+    cardinality: one
+    range: literal
+  - id: relation
+    label: relation
+    definition: Fully qualified name to query the asset by.
+    cardinality: one
+    range: literal
+  - id: has_column
+    label: has column
+    cardinality: many
+    range: Attribute
+  - id: data_type
+    label: data type
+    cardinality: one
+    range: literal
+  # This pack's own.
+  - id: in_glossary
+    label: in glossary
+    definition: The glossary a term belongs to.
+    cardinality: many
+    range: Glossary
+    maps_to: skos:inScheme
+  # SKOS has no status.
+  - id: term_status
+    label: term status
+    definition: "Whether to use a term: draft, approved or deprecated."
+    cardinality: one
+    range: literal
+    summary: true
+  - id: replaced_by
+    label: replaced by
+    definition: The term to use instead of a deprecated one.
+    cardinality: one
+    range: BusinessConcept
+    maps_to: dcterms:isReplacedBy
+  - id: in_catalog
+    label: in catalog
+    definition: The catalog that lists a dataset.
+    cardinality: many
+    range: Catalog
+    maps_to: dcterms:isPartOf
+  - id: in_dataset
+    label: in dataset
+    definition: The dataset a table or another asset is part of.
+    cardinality: many
+    range: Dataset
+    maps_to: dcterms:isPartOf
+  - id: theme
+    label: theme
+    definition: A term that says what a dataset or table is about. For one that a table or column stands for, use `represents`.
+    cardinality: many
+    range: BusinessConcept
+    maps_to: dcat:theme
+  # DCAT puts the address on a separate node, a `dcat:Distribution`.
+  - id: available_at
+    label: available at
+    definition: The address where people or programs can reach the data, such as a page, a file or an API. For the name to query a table by, use `relation`.
+    cardinality: many
+    range: literal
+
+# Other words people use for these, so `teialo add` understands them.
+claims:
+  - { subject: BusinessConcept, predicate: 'onto:alias', object: { literal: business term } }
+  - { subject: BusinessConcept, predicate: 'onto:alias', object: { literal: glossary term } }
+  - { subject: BusinessConcept, predicate: 'onto:alias', object: { literal: term } }
+  - { subject: DataAsset, predicate: 'onto:alias', object: { literal: table } }
+  - { subject: Attribute, predicate: 'onto:alias', object: { literal: column } }
+  - { subject: Dataset, predicate: 'onto:alias', object: { literal: data set } }
+  - { subject: owned_by, predicate: 'onto:alias', object: { literal: owner } }
+  - { subject: refines, predicate: 'onto:alias', object: { literal: broader } }
+  - { subject: refines, predicate: 'onto:alias', object: { literal: broader term } }
+  - { subject: relates_to, predicate: 'onto:alias', object: { literal: related term } }
+  - { subject: represents, predicate: 'onto:alias', object: { literal: stands for } }
