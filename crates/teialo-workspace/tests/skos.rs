@@ -278,7 +278,7 @@ fn a_language_is_chosen_or_asked_for() {
 fn a_file_cannot_speak_as_teialo() {
     let text = format!(
         "{FINANCE}\nfin:revenue <onto:scope> \"finance\" ; <{BASE}onto:scope> \"finance\" ; \
-         <https://github.com/buchochelliq-labs/teialo/blob/main/docs/VOCABULARY.md#scope> \"finance\" .\n<concept:customer> skos:prefLabel \"Mine\" .\n"
+         <https://teialo.buchochelliq-labs.com/ns#scope> \"finance\" .\n<concept:customer> skos:prefLabel \"Mine\" .\n"
     );
     let (graph, notes) = Team::new("finance.ttl", &text, &["catalog-glossary"], "").synced();
     let read = facts(&graph, "finance");

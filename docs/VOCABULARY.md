@@ -77,7 +77,11 @@ your workspace: two teams' exports would seem to talk about the same things.
   written as `%` and two capital hexadecimal digits. Decoding gives the id back.
 - An id that is itself an `http://` or `https://` address or a URN is used as it is,
   unless it is under the base.
-- `onto:` ids are this page's terms: `onto:scope` is `…/VOCABULARY.md#scope`.
+- `onto:` ids are this page's terms, under `https://teialo.buchochelliq-labs.com/ns#`:
+  `onto:scope` is `https://teialo.buchochelliq-labs.com/ns#scope`. That address is the
+  same for everyone and never changes, so that files from different companies mean the
+  same thing. Teialo never reads it. It opens a page built from this one, and
+  `https://teialo.buchochelliq-labs.com/ns.ttl` has the terms as Turtle.
 - `<base>source/`, `<base>claim/` and `<base>agent/` hold sources, statements
   and people. No id can be there, as its `/` is encoded. A statement is
   named by its [claim id](CLAIM-IDS.md), so sources that agree use one name,
