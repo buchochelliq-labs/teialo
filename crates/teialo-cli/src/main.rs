@@ -281,7 +281,10 @@ fn init(root: &std::path::Path, central: Option<String>, central_paths: Vec<Stri
         // The first pack is `central`, and any other is named after its folder.
         let mut ids: Vec<String> = Vec::new();
         for path in &central_paths {
-            let id = if ids.is_empty() { "central" } else { path.trim_end_matches('/').rsplit('/').next().unwrap_or_default() };
+            let folder = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+            // An id has only these characters.
+            let named = folder.replace(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'), "-");
+            let id = if ids.is_empty() { "central" } else { named.trim_matches('-') };
             if id.is_empty() || id == "repo" || ids.iter().any(|known| known == id) {
                 bail!("--central-path {path}: no source can be named `{id}` for it, as that is empty or taken; add it to teialo.toml by hand");
             }

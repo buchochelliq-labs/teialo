@@ -191,6 +191,14 @@ fn init_adopts_several_central_packs() {
     teialo(&root, &["sync", "--locked"]);
     assert!(teialo(&root, &["search", "glossary"]).contains("Glossary"));
 
+    // A folder's name can hold what a source's id cannot.
+    let dotted = dir.path().join("dotted");
+    std::fs::create_dir_all(&dotted).unwrap();
+    teialo(&dotted, &["init", "--central", url, "--central-path", "packs/data-modelling", "--central-path", "packs/Büro business.glossary"]);
+    assert!(read(&dotted, "teialo.toml").contains("path = \"packs/Büro business.glossary\""));
+    assert!(read(&dotted, "teialo.toml").contains("id = \"B-ro-business-glossary\""));
+    teialo(&dotted, &["status"]);
+
     // Without the option, as before; and two that would share a name are refused.
     let (one, same) = (dir.path().join("one"), dir.path().join("same"));
     for root in [&one, &same] {
