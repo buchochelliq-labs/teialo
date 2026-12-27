@@ -10,6 +10,7 @@ use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::Store;
 
 use crate::behaviours::Behaviours;
+use crate::feedback::{self, Marks};
 use crate::kinds::SourceRole;
 use crate::workspace::{Result, Workspace};
 
@@ -133,16 +134,18 @@ pub(crate) fn qualifiers(value: &Value) -> String {
 
 /// How fact lines are written.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Style {
+pub struct Style<'a> {
     /// Leave out qualifiers and cite only the first source (`short_sources`).
     pub concise: bool,
     /// Shorten text values to this many characters, marked with `…`.
     /// Conflicts are never shortened: each candidate is shown whole.
     pub clip: Option<usize>,
+    /// What the teams say of each fact, shown after it. Never shortened.
+    pub marks: Option<&'a Marks>,
 }
 
-impl Style {
-    pub const DETAILED: Style = Style { concise: false, clip: None };
+impl Style<'_> {
+    pub const DETAILED: Style<'static> = Style { concise: false, clip: None, marks: None };
 }
 
 /// `text`, cut to `max` characters with `…` when longer.
@@ -156,7 +159,7 @@ pub fn line(predicate_name: &str, value: &Value) -> String {
 }
 
 /// A fact's line in `style`.
-pub fn line_as(predicate_name: &str, value: &Value, style: Style) -> String {
+pub fn line_as(predicate_name: &str, value: &Value, style: Style<'_>) -> String {
     let separator = if value.object.entity().is_some() { " →" } else { ":" };
     let full = object(&value.object);
     // The marker is decided on the full text: the phrase may be past the clip.
@@ -176,6 +179,8 @@ pub fn line_as(predicate_name: &str, value: &Value, style: Style) -> String {
 pub struct Facts {
     pub lines: Vec<String>,
     pub omitted: usize,
+    /// The borrowed facts among them, if this team counts those.
+    pub borrowed: Vec<feedback::Fact>,
 }
 
 /// Lines for every kept value, every conflict (all candidates, kept or not:
@@ -188,10 +193,16 @@ pub fn facts(view: &EntityView, relations: bool, keep: impl Fn(&Value) -> bool) 
 
 /// `facts`, with lines in `style`. Conflicts and pending proposals are never
 /// left out or shortened: a disagreement matters in any format.
-pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(&Value) -> bool) -> Facts {
+pub fn facts_as(view: &EntityView, relations: bool, style: Style<'_>, keep: impl Fn(&Value) -> bool) -> Facts {
     let cite = |v: &Value| if style.concise { short_sources(v) } else { sources(v) };
     let mut lines = Vec::new();
     let mut omitted = 0;
+    let mut borrowed = Vec::new();
+    let mut mark = |predicate: &str, value: &Value| {
+        let Some(marks) = style.marks else { return String::new() };
+        borrowed.extend(marks.borrowed(&view.id, predicate, value));
+        marks.text(&view.id, predicate, value)
+    };
     for property in &view.properties {
         if property.predicate == vocab::LABEL || property.predicate == vocab::TYPE {
             continue;
@@ -208,7 +219,7 @@ pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(
                 .iter()
                 .map(|v| {
                     let text = object(&v.object);
-                    format!("\"{text}\" {}{}", cite(v), instruction_marker(&text))
+                    format!("\"{text}\" {}{}{}", cite(v), instruction_marker(&text), mark(&property.predicate, v))
                 })
                 .collect();
             let status = match &conflict.status {
@@ -222,7 +233,7 @@ pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(
                 continue;
             }
             if keep(value) {
-                lines.push(line_as(&property.predicate, value, style));
+                lines.push(line_as(&property.predicate, value, style) + &mark(&property.predicate, value));
             } else {
                 omitted += 1;
             }
@@ -232,7 +243,7 @@ pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(
             lines.push(format!("{name}: PENDING proposal, not a fact: {text}{}", instruction_marker(&text)));
         }
     }
-    Facts { lines, omitted }
+    Facts { lines, omitted, borrowed }
 }
 
 /// A one-line summary for search hits, shortened: the definition, the

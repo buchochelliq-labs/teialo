@@ -65,6 +65,7 @@ use crate::config::ResolutionConfig;
 use crate::digest::DigestOptions;
 pub use crate::evidence::{Basis, Cited, CodeState, Evidence, Excerpt};
 pub use crate::export::{ExportReport, ExportRequest};
+use crate::feedback::{self, By, Fact, Impact, Marks, Target, Verdict, Waiting};
 use crate::issues::{self, Scope};
 use crate::meanings::{Meanings, WordMeanings};
 pub use crate::proposals::{Proposal, ProposalRequest};
@@ -171,6 +172,8 @@ struct Shared {
     /// Counts the changes made through this graph, so a reader's copy knows
     /// when it is out of date.
     changes: Arc<AtomicU64>,
+    /// What the teams say of the facts here, as last read.
+    marks: Mutex<Option<(feedback::Stamp, Arc<Marks>)>>,
 }
 
 /// What one reader may see: a copy of the records, made when first asked and
@@ -454,7 +457,8 @@ pub struct EntityResponse {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub types: Vec<String>,
-    /// One line per fact: `predicate: value [source authority]`.
+    /// One line per fact: `predicate: value [source authority]`. With
+    /// `detail: full`, only those another team checked or challenged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<String>,
     /// The full resolved view, with `detail: full`.
@@ -491,6 +495,9 @@ pub struct EntityResponse {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<String>,
     pub notice: String,
+    /// The borrowed facts among these, for [`Graph::count_usage`].
+    #[serde(skip)]
+    pub borrowed: Vec<Fact>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
@@ -517,6 +524,26 @@ pub struct ContextRequest {
     /// only, neighbours' text shortened.
     #[serde(default)]
     pub response_format: Option<ResponseFormat>,
+}
+
+/// Which borrowed facts helped: see [`Graph::rate_as_agent`].
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RateRequest {
+    /// Facts that helped, each as `<entity id> <predicate>`, e.g. `concept:customer definition`.
+    #[serde(default)]
+    pub helped: Vec<String>,
+    /// Facts that misled you or were of no use, written the same way.
+    #[serde(default)]
+    pub did_not_help: Vec<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RateResponse {
+    pub rated: usize,
+    /// Not a fact borrowed from another team.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_found: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -576,6 +603,9 @@ pub struct ContextResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omitted: Option<String>,
     pub notice: String,
+    /// The borrowed facts among these, for [`Graph::count_usage`].
+    #[serde(skip)]
+    pub borrowed: Vec<Fact>,
 }
 
 impl Graph {
@@ -603,7 +633,7 @@ impl Graph {
     }
 
     fn shared(workspace: Workspace, store: Box<dyn Store>) -> Self {
-        Self { shared: Arc::new(Shared { workspace, store: Arc::new(Mutex::new(store)), changes: Arc::default() }), view: None }
+        Self { shared: Arc::new(Shared { workspace, store: Arc::new(Mutex::new(store)), changes: Arc::default(), marks: Mutex::default() }), view: None }
     }
 
     /// The same records with other settings, such as after `teialo.toml`
@@ -611,7 +641,7 @@ impl Graph {
     pub fn with_workspace(&self, workspace: Workspace) -> Self {
         let Shared { store, changes, .. } = &*self.shared;
         let view = self.view.as_ref().map(|view| View { reader: view.reader.clone(), copy: Mutex::new(None) });
-        Self { shared: Arc::new(Shared { workspace, store: store.clone(), changes: changes.clone() }), view }
+        Self { shared: Arc::new(Shared { workspace, store: store.clone(), changes: changes.clone(), marks: Mutex::default() }), view }
     }
 
     /// The same graph as `reader` may see it: every answer leaves out the
@@ -773,6 +803,107 @@ impl Graph {
             return Err(GraphError::Config("this is one reader's graph, which only reads: borrow with the graph it came from".into()));
         }
         Ok(sharing::borrow(&self.shared.workspace, &mut **self.change()?, loan)?)
+    }
+
+    /// What the teams say of the facts here, for one answer. Kept until a sync
+    /// brings a newer copy; a hosted graph has none.
+    fn marks(&self) -> Arc<Marks> {
+        let ws = &self.shared.workspace;
+        let now = feedback::stamp(ws);
+        let mut held = self.shared.marks.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*held {
+            Some((then, marks)) if *then == now => marks.clone(),
+            _ => {
+                let marks = Arc::new(Marks::load(ws));
+                *held = Some((now, marks.clone()));
+                marks
+            }
+        }
+    }
+
+    /// Copy what every team says of the shared facts to this machine, where
+    /// answers read it: see [`crate::feedback`]. Do it after a sync. Gives what
+    /// is wrong with a team's file; what was held from that team is kept.
+    pub fn gather_feedback(&self) -> Result<Vec<String>> {
+        self.whole()?;
+        Ok(feedback::gather(&self.shared.workspace)?)
+    }
+
+    /// Count the borrowed facts an agent was given in one answer:
+    /// [`EntityResponse::borrowed`] or [`ContextResponse::borrowed`]. Call it once
+    /// the answer is made, and give the answer whether or not this works.
+    /// Nothing is counted unless `[team] usage` says so.
+    pub fn count_usage(&self, facts: &[Fact]) -> Result<()> {
+        Ok(feedback::count(&self.shared.workspace, facts)?)
+    }
+
+    /// Say whether borrowed facts helped. Waits on this machine to be shared.
+    pub fn rate(&self, facts: &[Fact], by: By, helped: bool) -> Result<()> {
+        feedback::rate(&self.shared.workspace, facts, by, helped).map_err(invalid_request)
+    }
+
+    /// An agent says which borrowed facts helped: see [`RateRequest`].
+    pub fn rate_as_agent(&self, req: &RateRequest) -> Result<RateResponse> {
+        let mut rated = 0;
+        let mut not_found = Vec::new();
+        let mut votes = Vec::new();
+        for (named, helped) in req.helped.iter().map(|f| (f, true)).chain(req.did_not_help.iter().map(|f| (f, false))) {
+            let (id, says) = named.trim().split_once(' ').map_or((named.trim(), None), |(id, says)| (id, Some(says.trim())));
+            let facts = match says {
+                Some(says) => self.read(|ws, store| feedback::rateable(ws, store, id, Some(says)).map_err(invalid_request))?,
+                None => Vec::new(),
+            };
+            if facts.is_empty() {
+                not_found.push(named.clone());
+            }
+            rated += facts.len();
+            votes.push((facts, helped));
+        }
+        for (facts, helped) in votes {
+            self.rate(&facts, By::Agent, helped)?;
+        }
+        Ok(RateResponse { rated, not_found })
+    }
+
+    /// Counts and ratings on this machine that the other teams do not have yet.
+    pub fn waiting_feedback(&self) -> Result<Waiting> {
+        self.whole()?;
+        Ok(feedback::waiting(&self.shared.workspace)?)
+    }
+
+    /// Share the counts that [`Graph::waiting_feedback`] showed, named by
+    /// [`Waiting::agreed`]. Copies cannot be recalled.
+    pub fn send_feedback(&self, agreed: &str) -> Result<()> {
+        self.whole()?;
+        self.read(|ws, store| feedback::send(ws, store, agreed).map_err(invalid_request))
+    }
+
+    /// The other teams' facts about a thing, or this team's `own`, to say
+    /// something about: `thing` and `says` are ids or names.
+    pub fn facts_to_judge(&self, thing: &str, says: Option<&str>, own: bool) -> Result<Vec<Target>> {
+        self.read(|ws, store| feedback::find(ws, store, thing, says, own).map_err(invalid_request))
+    }
+
+    /// Say in this team's file that a fact is checked, challenged or kept. The
+    /// other teams see it at their next sync. No team can check its own.
+    pub fn judge(&self, fact: &Fact, verdict: &Verdict) -> Result<Target> {
+        self.whole()?;
+        self.read(|ws, store| feedback::judge(ws, store, fact, verdict).map_err(invalid_request))
+    }
+
+    /// What the other teams made of this team's facts, as last gathered; or, if
+    /// not `own`, what is said of the facts it borrowed.
+    pub fn impact(&self, own: bool) -> Result<Impact> {
+        self.whole()?;
+        self.read(|ws, store| feedback::impact(ws, store, own).map_err(invalid_request))
+    }
+
+    /// Feedback is the team's, so one reader's graph does not give it.
+    fn whole(&self) -> Result<()> {
+        match &self.view {
+            Some(_) => Err(GraphError::Config("this is one reader's graph, which only reads: give feedback on the graph it came from".into())),
+            None => Ok(()),
+        }
     }
 
     /// The proposals waiting for a decision, each with what the graph says now.
@@ -953,6 +1084,27 @@ impl Graph {
         Ok(workspace.resolver(Some(as_of.unwrap_or_else(|| workspace.now()))).resolve_entity(id, &records, &schema))
     }
 
+    /// What the sources of an edge state, each with when it holds.
+    fn stated(store: &dyn Store, edge: &teialo_store::Edge, now: &str) -> Result<Vec<teialo_core::Value>> {
+        let states = |r: &Record| {
+            let c = &r.claim;
+            c.predicate == edge.predicate
+                && c.object.entity() == Some(&edge.object)
+                && teialo_core::canonical::same_qualifiers(&c.qualifiers, &edge.qualifiers)
+                && c.valid.holds_at(now)
+                && r.provenance.authority != Authority::Proposed
+        };
+        let records = store.records_about(&edge.subject)?.into_iter().filter(states);
+        Ok(records
+            .map(|Record { claim, provenance }| teialo_core::Value {
+                object: claim.object,
+                qualifiers: claim.qualifiers,
+                valid: claim.valid,
+                sources: vec![provenance],
+            })
+            .collect())
+    }
+
     /// Loaded sources, versions shortened to 12 characters.
     fn sources(store: &dyn Store) -> Result<Vec<SourceState>> {
         let mut sources = store.sources()?;
@@ -1033,6 +1185,7 @@ impl Graph {
     /// A miss is not proof of absence.
     pub fn search(&self, req: SearchRequest) -> Result<SearchResponse> {
         let limit = req.limit.unwrap_or(10).clamp(1, MAX_SEARCH) as usize;
+        let marks = self.marks();
         self.read(|ws, store| {
             let candidates = store.search(&req.query, limit * 5)?;
             let behaviours = Behaviours::load(ws, store)?;
@@ -1047,10 +1200,16 @@ impl Graph {
                 hits.push(SearchHit {
                     label: view.text(vocab::LABEL).filter(|l| *l != candidate.id).map(str::to_string),
                     // What a word means here comes first: a long summary is cut by hosts.
-                    summary: match (meanings.note(&candidate.id), compact::summary(&view, &behaviours)) {
-                        (Some(note), Some(summary)) => Some(format!("{note}; {summary}")),
-                        (note, summary) => note.or(summary),
-                    },
+                    summary: [
+                        marks.challenged(&view).then(|| "⚠ another team challenges a fact here".to_string()),
+                        match (meanings.note(&candidate.id), compact::summary(&view, &behaviours)) {
+                            (Some(note), Some(summary)) => Some(format!("{note}; {summary}")),
+                            (note, summary) => note.or(summary),
+                        },
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .reduce(|warning, summary| format!("{warning}; {summary}")),
                     has_unresolved_conflict: view.has_unresolved_conflict(),
                     score: candidate.score,
                     id: candidate.id,
@@ -1068,6 +1227,7 @@ impl Graph {
     /// [`Detail::Full`], the whole resolved view too.
     pub fn entity(&self, req: EntityRequest) -> Result<EntityResponse> {
         check_instant(req.as_of.as_deref())?;
+        let marks = self.marks();
         self.read(|ws, store| {
             let found = store.entity_exists(&req.id)?;
             let scope = match &req.as_of {
@@ -1118,15 +1278,26 @@ impl Graph {
                 unresolved_conflicts,
                 suggestions,
                 notice: NOTICE.into(),
+                borrowed: Vec::new(),
             };
             if req.detail.unwrap_or_default() == Detail::Full {
+                for property in &view.properties {
+                    for value in property.conflict.as_ref().map_or(&property.values, |c| &c.candidates) {
+                        response.borrowed.extend(marks.borrowed(&view.id, &property.predicate, value));
+                        let mark = marks.text(&view.id, &property.predicate, value);
+                        if !mark.is_empty() {
+                            response.facts.push(compact::line(&property.predicate, value) + &mark);
+                        }
+                    }
+                }
                 response.entity = Some(view);
             } else {
                 let include = Self::include(ws, req.include);
                 let team = compact::shown_sources(ws, store)?;
-                let style = compact::Style { concise: req.response_format.unwrap_or_default() == ResponseFormat::Concise, clip: None };
+                let style = compact::Style { concise: req.response_format.unwrap_or_default() == ResponseFormat::Concise, clip: None, marks: Some(&marks) };
                 let facts = compact::facts_as(&view, true, style, |v| keeps(include, &team, &v.sources));
                 response.facts = facts.lines;
+                response.borrowed = facts.borrowed;
                 response.omitted = omitted_note(facts.omitted, "");
             }
             Ok(response)
@@ -1139,6 +1310,7 @@ impl Graph {
         let depth = req.depth.unwrap_or(1).clamp(1, MAX_DEPTH) as usize;
         let concise = req.response_format.unwrap_or_default() == ResponseFormat::Concise;
         let budget = req.max_chars.unwrap_or(CONTEXT_CHARS).clamp(500, MAX_CONTEXT_CHARS) as usize;
+        let marks = self.marks();
         self.read(|ws, store| {
             let include = Self::include(ws, req.include);
             let team = compact::shown_sources(ws, store)?;
@@ -1250,8 +1422,17 @@ impl Graph {
                             valid: Default::default(),
                             sources: edge.sources.clone(),
                         };
-                        let style = compact::Style { concise, clip: None };
-                        found_relationships.push(format!("{} {}", edge.subject, compact::line_as(&edge.predicate, &value, style)));
+                        let style = compact::Style { concise, ..compact::Style::DETAILED };
+                        let mut line = format!("{} {}", edge.subject, compact::line_as(&edge.predicate, &value, style));
+                        let mut borrowed = Vec::new();
+                        // A fact's name covers when it holds, which an edge does not say.
+                        if marks.needed(&edge.sources) {
+                            for stated in Self::stated(store, &edge, &now)? {
+                                borrowed.extend(marks.borrowed(&edge.subject, &edge.predicate, &stated));
+                                line += &marks.text(&edge.subject, &edge.predicate, &stated);
+                            }
+                        }
+                        found_relationships.push((line, borrowed));
                         for end in [&edge.subject, &edge.object] {
                             if !order.contains(end) {
                                 order.push(end.clone());
@@ -1277,7 +1458,7 @@ impl Graph {
             for (i, from) in connected.iter().enumerate() {
                 for to in &connected[i + 1..] {
                     let request = PathRequest { from: from.clone(), to: to.clone(), max_hops: None };
-                    let found = path::find(ws, store, &request, &resolve, NOTICE)?;
+                    let found = path::find(ws, store, &request, &resolve, NOTICE, &marks)?;
                     let Some(first) = found.paths.into_iter().next() else { continue };
                     if first.hops < 2 {
                         continue;
@@ -1313,12 +1494,13 @@ impl Graph {
             let mut used: usize = about_words +
                 known_issues.iter().chain(all_standards.iter().map(|(_, line)| line)).map(|line| line.len() + 3).sum::<usize>();
             let mut entities = Vec::new();
+            let mut borrowed = Vec::new();
             let mut skipped_entities = 0;
             // A concise answer keeps what the question names whole and shortens
             // the neighbours' text, leaving out types: ontology_entity has the rest.
             let mut entity = |id: &String, named: bool, used: &mut usize, structure_only: &mut usize| -> Result<()> {
                 let view = Self::resolve(ws, store, id, None)?;
-                let style = compact::Style { concise, clip: (concise && !named).then_some(CONCISE_NEIGHBOUR_CHARS) };
+                let style = compact::Style { concise, clip: (concise && !named).then_some(CONCISE_NEIGHBOUR_CHARS), marks: Some(&marks) };
                 let facts = compact::facts_as(&view, false, style, |v| keeps(include, &team, &v.sources));
                 *structure_only += facts.omitted;
                 let entity = ContextEntity {
@@ -1333,6 +1515,7 @@ impl Graph {
                 } else {
                     *used += size;
                     entities.push(entity);
+                    borrowed.extend(facts.borrowed);
                 }
                 Ok(())
             };
@@ -1352,17 +1535,20 @@ impl Graph {
             }
             let mut relationships = Vec::new();
             let mut skipped_relationships = 0;
-            for line in found_relationships {
+            let mut related = Vec::new();
+            for (line, facts) in found_relationships {
                 if used + line.len() + 3 > budget {
                     skipped_relationships += 1;
                 } else {
                     used += line.len() + 3;
                     relationships.push(line);
+                    related.extend(facts);
                 }
             }
             for id in &order[seeds..] {
                 entity(id, false, &mut used, &mut structure_only)?;
             }
+            borrowed.extend(related);
             let mut more = Vec::new();
             if skipped_entities + skipped_relationships + skipped_paths > 0 {
                 let paths = if skipped_paths > 0 { format!(", {skipped_paths} paths") } else { String::new() };
@@ -1375,15 +1561,16 @@ impl Graph {
             }
             let team_standards: Vec<String> =
                 all_standards.into_iter().filter(|(id, _)| !entities.iter().any(|e| e.id == *id)).map(|(_, line)| line).collect();
-            Ok(ContextResponse { entities, relationships, paths, known_issues, meanings, mixed_meanings, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into() })
+            Ok(ContextResponse { entities, relationships, paths, known_issues, meanings, mixed_meanings, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into(), borrowed })
         })
     }
 
     /// The shortest chains of relationships between two entities.
     pub fn path(&self, req: PathRequest) -> Result<PathResponse> {
+        let marks = self.marks();
         self.read(|ws, store| {
             let resolve = |id: &str| Self::resolve(ws, store, id, None);
-            path::find(ws, store, &req, &resolve, NOTICE)
+            path::find(ws, store, &req, &resolve, NOTICE, &marks)
         })
     }
 

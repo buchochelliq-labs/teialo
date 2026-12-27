@@ -63,6 +63,9 @@ a dbt model is its node id, a column `<node id>#<column>`.
   article marked `missing_provenance` cites nothing; say so if you rely on it.
 - A source named `team/source` (`analytics/repo reviewed by Analytics`) is
   another team's. Say whose fact it is: their review is not your team's agreement.
+- `✓ checked by Finance` means that team looked at the fact and agrees. `⚠ CHALLENGED by`
+  means a team says it is wrong or out of date: tell the user, with both sides' reasons,
+  and do not settle it yourself.
 - Warn about open known issues on the models you use, not fixed ones.
 - Apply `team_standards` (team-wide standards and decisions) to everything you
   design, even when no model you looked up mentions them.

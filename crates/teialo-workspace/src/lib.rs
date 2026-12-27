@@ -9,6 +9,7 @@ pub mod config;
 pub mod digest;
 pub mod evidence;
 pub mod export;
+pub mod feedback;
 pub mod git;
 pub mod graph;
 pub mod issues;

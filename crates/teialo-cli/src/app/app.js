@@ -72,7 +72,7 @@ function field(label, input, wide) {
 const thingLink = (id, text) => h('a', { href: '#/thing/' + encodeURIComponent(id) }, text);
 const plural = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many || one + 's');
 const typeLabel = (id) => (home.types.find((t) => t.id === id) || { label: id }).label;
-const predicateLabel = (id) => (home.predicates.find((p) => p.id === id) || { label: id }).label;
+const predicateLabel = (id) => (home.predicates.find((p) => p.id === id) || { label: id.replace(/^onto:/, '').replaceAll('_', ' ') }).label;
 const head = (title, lead, ...right) => h('div', { class: 'head' }, h('div', {}, h('h1', {}, title), lead && h('p', { class: 'soft' }, lead)), h('div', { class: 'row' }, right));
 const start = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -133,6 +133,34 @@ function value(fact) {
   return [fact.entity ? thingLink(fact.entity, fact.text) : fact.text, more && h('span', { class: 'soft' }, ` (${more})`), fact.instructions && h('div', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.')];
 }
 
+/** What the teams say of a fact, and what this team can say of it. */
+function feedback(f) {
+  return (f.feedback || []).flatMap((x) => {
+    const teams = x.teams || [];
+    const checked = teams.filter((t) => t.checked).map((t) => t.team);
+    const objections = teams.filter((t) => t.challenge);
+    const body = { source: x.source, claim: x.claim };
+    const judge = (verdict, done) => act(async () => { await api('judge', { ...body, verdict: typeof verdict === 'function' ? verdict() : verdict }); await refresh(done); });
+    const reason = h('input', { maxlength: 300, autocomplete: 'off' });
+    const problem = h('select', {}, h('option', { value: 'wrong' }, 'It is wrong'), h('option', { value: 'out_of_date' }, 'It is out of date'));
+    const rate = (helped) => act(async () => { await api('rate', { ...body, helped }); await refresh('Noted. It stays on this machine until you share it from Teams.'); });
+    const about = (text) => `${text}: ${f.label || 'definition'}`;
+    return [
+      checked.length > 0 && h('div', {}, h('span', { class: 'chip good' }, 'Checked by ' + checked.join(', '))),
+      objections.map((t) => h('div', { class: 'warn' }, `${t.team} says this is ${t.challenge.problem === 'wrong' ? 'wrong' : 'out of date'}: “${t.challenge.reason}”`, t.kept && h('div', {}, `Kept by its team: “${t.kept.reason}”`))),
+      !x.own && home.teams && h('details', { class: 'say' }, h('summary', { 'aria-label': about('Give feedback on') }, 'Give feedback'),
+        h('div', { class: 'row' }, h('button', { class: 'small', onclick: rate(true) }, 'It helped'), h('button', { class: 'small', onclick: rate(false) }, 'It did not help'),
+          h('button', { class: 'small', onclick: judge('checked', 'Your team has checked this fact. The other teams see it after their next sync.') }, 'My team checked it'),
+          teams.some((t) => t.team === home.teams && (t.checked || t.challenge)) && h('button', { class: 'small', onclick: judge('withdrawn', 'Taken back.') }, 'Take back what my team said')),
+        h('div', { class: 'row' }, field('What is wrong', problem), field('Why (other teams see this; leave out names)', reason, true),
+          h('button', { onclick: judge(() => ({ challenged: { problem: problem.value, reason: reason.value } }), 'Challenged. Its team gets your reason after their next sync.') }, 'Challenge it'))),
+      x.own && objections.some((t) => !t.kept) && h('details', { class: 'say' }, h('summary', { 'aria-label': about('Answer the challenge to') }, 'Answer'),
+        h('p', { class: 'soft' }, 'To correct it, change the fact and share it again from Teams. To keep it, say why.'),
+        h('div', { class: 'row' }, field('Why it stays (other teams see this; leave out names)', reason, true), h('button', { onclick: judge(() => ({ kept: { reason: reason.value } }), 'Kept. Both reasons are shown to everyone.') }, 'Keep it as it is'))),
+    ];
+  });
+}
+
 const state = (fact) => STATES[fact.state] && h('span', { class: 'chip ' + STATES[fact.state][1] }, STATES[fact.state][0]);
 
 async function thingPage(id) {
@@ -156,10 +184,10 @@ async function thingPage(id) {
   }) }, 'Remove');
 
   const draw = {
-    table: (rows, l) => some(rows, (f) => h('tr', {}, h('th', { scope: 'row', class: 'what' }, f.label), h('td', {}, value(f), ' ', state(f)), l.sources && h('td', {}, said(f)), l.authority && h('td', {}, sure(f)), h('td', { class: 'end' }, undo(f, f.predicate))),
+    table: (rows, l) => some(rows, (f) => h('tr', {}, h('th', { scope: 'row', class: 'what' }, f.label), h('td', {}, value(f), ' ', state(f), feedback(f)), l.sources && h('td', {}, said(f)), l.authority && h('td', {}, sure(f)), h('td', { class: 'end' }, undo(f, f.predicate))),
       (body) => h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'What it says'), h('th', { scope: 'col' }, 'Value'), l.sources && h('th', { scope: 'col' }, 'Who says so'), l.authority && h('th', { scope: 'col' }, 'How sure'), h('td', {}))), h('tbody', {}, body)))),
-    cards: (rows, l) => some(rows, (f) => h('div', { class: 'card' }, h('span', { class: 'soft' }, f.label), h('span', { class: 'value' }, value(f)), state(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate)), (cards) => h('div', { class: 'cards' }, cards)),
-    list: (rows, l) => some(rows, (f) => h('li', { class: 'row' }, h('span', { class: 'soft' }, f.label), h('span', {}, value(f)), state(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate)), (items) => h('ul', { class: 'list' }, items)),
+    cards: (rows, l) => some(rows, (f) => h('div', { class: 'card' }, h('span', { class: 'soft' }, f.label), h('span', { class: 'value' }, value(f)), state(f), feedback(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate)), (cards) => h('div', { class: 'cards' }, cards)),
+    list: (rows, l) => some(rows, (f) => h('li', { class: 'row' }, h('span', { class: 'soft' }, f.label), h('span', {}, value(f)), state(f), l.sources && h('span', { class: 'soft' }, said(f)), l.authority && sure(f), undo(f, f.predicate), feedback(f)), (items) => h('ul', { class: 'list' }, items)),
   };
 
   // A word that teams count differently: every meaning, and this team's choice.
@@ -224,6 +252,7 @@ async function thingPage(id) {
       home.writes_to && h('a', { href: '#/add/' + encodeURIComponent(x.id) }, 'Add facts about this'),
       home.writes_to && kind && h('button', { onclick: () => { editing = !editing; drawAll(); } }, 'Arrange this page')),
     lead && h('div', { class: 'row' }, h('p', { class: 'lead' }, value(lead)), layout.sources && h('span', { class: 'soft' }, said(lead)), layout.authority && sure(lead), undo(lead, 'onto:definition')),
+    lead && h('div', {}, feedback(lead)),
     x.meaning_of.length > 0 && h('p', {}, 'One meaning of ', x.meaning_of.flatMap((w, i) => [i ? ', ' : '', thingLink(w.id, w.label)]), '.'),
     x.mixed.length > 0 && h('p', { class: 'warn' }, x.mixed.join(' ')),
     word, editor, body,
@@ -417,6 +446,29 @@ function sources() {
 
 // ---- Teams ----
 
+/** What the other teams made of our facts. */
+function impact(i) {
+  if (!i || !(i.facts.length || i.settled.length)) return h('p', { class: 'soft' }, 'No other team has said anything about your facts yet.');
+  const helped = (v) => (v.helped + v.did_not_help ? `${v.helped} of ${v.helped + v.did_not_help}` : '');
+  const standing = (t) => (t.challenge ? [h('span', { class: t.kept ? 'chip' : 'chip bad' }, t.kept ? 'Challenged, kept' : 'Challenged'), ' ', t.challenge.reason] : t.checked ? h('span', { class: 'chip good' }, 'Checked') : h('span', { class: 'soft' }, 'Not checked'));
+  const heads = ['Fact', 'Team', 'Given to agents', 'Last 30 days', 'Helped agents', 'Helped people', 'Where they stand'];
+  return [
+    i.facts.length > 0 && h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', {}, i.facts.flatMap((f) => f.teams.map((t) => h('tr', {}, h('th', { scope: 'row' }, thingLink(f.subject, f.label), h('div', { class: 'soft' }, start(predicateLabel(f.predicate)))),
+        h('td', {}, t.team), h('td', {}, t.returned.toLocaleString()), h('td', {}, t.lately.toLocaleString()), h('td', {}, helped(t.agents)), h('td', {}, helped(t.people)), h('td', {}, standing(t)))))))),
+    i.settled.length > 0 && h('p', { class: 'soft' }, `Changed since they were challenged: ${named(i.settled)}.`),
+    h('p', { class: 'soft' }, 'Given to an agent does not mean used in its answer, and helped does not mean correct.')];
+}
+
+/** Counts and ratings that are only on this machine. */
+function waiting(t) {
+  const all = Object.values(t.waiting.facts).flatMap((f) => Object.values(f)), sum = (f) => all.reduce((n, s) => n + f(s), 0);
+  if (!all.length) return h('p', { class: 'soft' }, t.counting ? 'Nothing waits here to be shared.' : 'Nothing waits here to be shared. Which borrowed facts agents are given is not counted; to count it, add usage = true to [team] in teialo.toml.');
+  const given = sum((s) => Object.values(s.returned || {}).reduce((a, b) => a + b, 0)), rated = sum((s) => [s.agents, s.people].reduce((a, v) => a + (v ? v.helped + v.did_not_help : 0), 0));
+  return [h('p', {}, `${plural(all.length, 'fact')} you borrowed: given to agents ${plural(given, 'time')}, rated ${plural(rated, 'time')}. The other teams get each fact, your team’s name and the totals by day. Never a question, an answer or a person.`),
+    h('div', {}, h('button', { onclick: act(async () => { await api('send', { agreed: t.waiting.agreed }); await refresh('Shared. The other teams see it after their next sync.'); }) }, 'Share this'))];
+}
+
 const kindList = (kinds) => h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Kind of thing', 'How many', 'Which'].map((t) => h('th', { scope: 'col' }, t)))),
   h('tbody', {}, kinds.map((k) => h('tr', {}, h('th', { scope: 'row' }, k.name), h('td', {}, k.things.length.toLocaleString()), h('td', {}, named(k.things)))))));
 const named = (names) => names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${(names.length - 8).toLocaleString()} more` : '');
@@ -458,6 +510,8 @@ async function teams() {
         h('td', {}, o.file ? `${o.id}, version ${o.file.version}` : o.problem), h('td', {}, o.file ? o.file.facts.toLocaleString() : ''), h('td', {}, o.file ? new Date(o.file.synced_at).toLocaleDateString() : ''),
         h('td', {}, start(o.here)), h('td', { class: 'end' }, o.file && !o.borrowed && h('button', { class: 'small', 'aria-label': `Look at ${o.id}`, onclick: borrow(o.id) }, 'Look')))))
         : h('p', { class: 'soft' }, 'Nothing here yet.')),
+    t.team && h('section', {}, h('h2', {}, 'How your facts are used'), impact(t.impact)),
+    t.team && h('section', {}, h('h2', {}, 'Your feedback, not shared yet'), waiting(t)),
     t.team && h('section', {}, h('h2', {}, 'Yours to share'), h('p', { class: 'soft' }, 'Nothing is shared until you choose it here. You see what the other teams would get first.'),
       table(['Source', 'Facts', ''], t.own.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.id), h('td', {}, s.facts.toLocaleString()),
         h('td', { class: s.refused ? 'soft' : 'end' }, s.refused ? `Not shared from here: ${s.refused}.` : h('button', { class: 'small', 'aria-label': `Share ${s.id}`, onclick: publish(s.id) }, 'Share')))))),

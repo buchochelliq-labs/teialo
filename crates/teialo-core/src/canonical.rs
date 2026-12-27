@@ -172,6 +172,11 @@ impl Instant {
         let (time, offset) = time.map_or(Some((Time::MIDNIGHT, UtcOffset::UTC)), parse_time)?;
         Some(Self(PrimitiveDateTime::new(date, time).assume_offset(offset).checked_to_offset(UtcOffset::UTC)?))
     }
+
+    /// The same time of day, so many days earlier.
+    pub fn minus_days(&self, days: i64) -> Self {
+        Self(self.0.saturating_sub(time::Duration::days(days)))
+    }
 }
 
 /// UTC, with a fraction of a second only when there is one: `2026-01-01T00:00:00Z`.

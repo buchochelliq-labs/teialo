@@ -258,6 +258,65 @@ The check finds damage. It does not prove who wrote the file: anyone who can wri
 the shared folder can. Let only the right people write there, for example with a
 repository whose changes are reviewed.
 
+## Saying what you make of another team's facts
+
+A team can check, challenge and rate the facts it borrows, and the team they are
+from sees it. It all goes back as one more file in the shared folder, `feedback.json`,
+which only your team writes. The other teams have it after their next `teialo sync`.
+
+```sh
+teialo feedback check Customer definition        # your team looked, and it holds
+teialo feedback challenge Customer definition "Refunds no longer count" --out-of-date
+teialo feedback rate Customer definition --helped        # or --did-not-help
+teialo feedback withdraw Customer definition     # take back a check or a challenge
+teialo feedback                                  # what has been said of what you borrowed
+```
+
+- **A check is of one exact fact.** If the fact changes, it has not been checked. No team can
+  check or challenge its own.
+- **A challenge shows wherever the fact does**, in every team that has it, agents' answers
+  included, with your reason. The team it is from corrects the fact and publishes again, or keeps it
+  (`teialo feedback keep Customer definition "why"`), and then both reasons show.
+  Your reason is one line that everyone can read: leave out people's names.
+
+**What was used.** To count which borrowed facts agents are given, and to let them say
+whether those helped:
+
+```toml
+[team]
+name = "Finance"
+shared = "../shared-facts"
+usage = true            # count the borrowed facts in agents' answers
+agent_ratings = true    # give agents a tool, ontology_rate, to say what helped
+```
+
+Both are off unless you turn them on. Counts and ratings stay on each machine, in `.teialo/`, until
+someone there shares them:
+
+```sh
+teialo feedback send    # shows what waits, then asks
+```
+
+- The file has the fact, your team's name and totals by day. It never has a question, an answer or a
+  person.
+- What is counted is each fact in an answer of `ontology_entity` or `ontology_context`,
+  once an answer. *Given to an agent* does not mean that it was used. Search results, paths and
+  the digest are not counted.
+- Counting never holds up an answer. If it fails, the answer is given all the same.
+- `agent_ratings` adds a tool to every request of your agents, about 900 characters.
+- If several people share counts through a repository, pull before you send, as you would for
+  any file.
+
+**What became of yours:**
+
+```sh
+teialo impact    # which of your facts other teams use, how they rate them, what they challenge
+```
+
+Ratings from agents and from people are shown apart. *Helped* does not mean *correct*: no
+rating or count checks a fact, changes how sure it is, or moves it in an answer.
+`teialo app` has all of this on its **Teams** page and beside each fact.
+
 ## Adding facts
 
 ```sh

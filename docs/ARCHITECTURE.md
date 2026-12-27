@@ -213,6 +213,26 @@ to hand a snapshot to CI.
 - **What is withheld leaves no trace.** The file holds no count of what was left out, and a change
   to withheld facts alone makes no new version.
 
+### What teams say of each other's facts
+
+Checks, challenges, counts and ratings go back the way facts come (`teialo_workspace::feedback`):
+each team has one `feedback.json` in its part of the shared folder and writes no other. Decided:
+
+- **A fact is named by team, source and [claim id](CLAIM-IDS.md).** The id is made from what the fact
+  says, so nothing said of a fact carries over to a changed one, and no version has to be compared.
+- **It is not in the store.** It is about facts, not a fact, so it is never a claim that could win
+  or lose a disagreement. A sync copies every team's file to `.teialo/feedback.json`; answers read
+  that copy, so none waits for the shared folder. A file that is damaged, or that says
+  it is another team's, leaves what was held.
+- **Rules hold for the reader too.** What a file says of its own team's facts (a check, a count) is
+  ignored, not only refused when it is written.
+- **An answer to a challenge names the challenge.** A new one is open again.
+- **Counts are added, not replaced.** Each machine appends to `.teialo/feedback.log`, one write
+  an answer, and sharing adds the lines that were shown to the team's file and takes them out
+  of the log. While it does, answers go uncounted rather than wait.
+- **The caller counts.** `Graph` returns the borrowed facts of an answer, and the MCP server
+  reports them once the answer is made. The app and the command line are people looking, and are not counted.
+
 ## Sources and sync
 
 ```rust
@@ -247,7 +267,8 @@ paging.
 
 ## Agent boundary
 
-MCP tools are read-only except `ontology_propose`, which stores a pending
+MCP tools are read-only except `ontology_rate`, which is only there when a team
+turns it on, and `ontology_propose`, which stores a pending
 proposal in machine-local state (`.teialo/`). Acceptance (`teialo proposals accept`,
 or `a` in `teialo proposals review`) is a human CLI action. It appends a
 `reviewed` claim to the repository pack, with reviewer and proposal digest, for

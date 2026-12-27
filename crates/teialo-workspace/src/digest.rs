@@ -21,6 +21,7 @@ use teialo_core::{Conflict, ConflictStatus, EntityView, Object, Property, Value,
 use teialo_store::{ProposalStatus, Store};
 
 use crate::behaviours::{Behaviours, Place};
+use crate::feedback::Marks;
 use crate::issues::{self, Scope};
 use crate::meanings::Meanings;
 use crate::proposals;
@@ -109,6 +110,7 @@ fn qualifiers(value: &Value) -> String {
 struct Renderer<'a> {
     /// Sources whose facts the digest shows: everything but structure and background.
     team: &'a BTreeSet<String>,
+    marks: &'a Marks,
 }
 
 impl Renderer<'_> {
@@ -124,13 +126,13 @@ impl Renderer<'_> {
         })
     }
 
-    fn conflict(&self, property: &Property, conflict: &Conflict) -> String {
+    fn conflict(&self, id: &str, property: &Property, conflict: &Conflict) -> String {
         let candidates: Vec<String> = conflict
             .candidates
             .iter()
             .map(|v| {
                 let text = object(&v.object);
-                format!("\"{text}\" {}{}", cite(v), crate::compact::instruction_marker(&text))
+                format!("\"{text}\" {}{}{}", cite(v), crate::compact::instruction_marker(&text), self.marks.text(id, &property.predicate, v))
             })
             .collect();
         let status = match &conflict.status {
@@ -149,7 +151,12 @@ impl Renderer<'_> {
         };
         if let Some(definition) = view.property(vocab::DEFINITION).and_then(|p| p.values.first()) {
             let text = object(&definition.object);
-            out.push_str(&format!(": {text} {}{}", cite(definition), crate::compact::instruction_marker(&text)));
+            out.push_str(&format!(
+                ": {text} {}{}{}",
+                cite(definition),
+                crate::compact::instruction_marker(&text),
+                self.marks.text(&view.id, vocab::DEFINITION, definition)
+            ));
         }
         out.push('\n');
         if let Some(note) = meanings.note(&view.id) {
@@ -162,7 +169,7 @@ impl Renderer<'_> {
         for property in &view.properties {
             let predicate = property.predicate.strip_prefix("onto:").unwrap_or(&property.predicate);
             if let Some(conflict) = &property.conflict {
-                out.push_str(&self.conflict(property, conflict));
+                out.push_str(&self.conflict(&view.id, property, conflict));
             }
             // Proposals are listed for every predicate, including those shown in the header line.
             for value in &property.pending {
@@ -176,7 +183,8 @@ impl Renderer<'_> {
                 let arrow = if value.object.entity().is_some() { " →" } else { ":" };
                 let text = object(&value.object);
                 let marker = crate::compact::instruction_marker(&text);
-                out.push_str(&format!("  - {predicate}{arrow} {text}{} {}{marker}\n", qualifiers(value), cite(value)));
+                let mark = self.marks.text(&view.id, &property.predicate, value);
+                out.push_str(&format!("  - {predicate}{arrow} {text}{} {}{marker}{mark}\n", qualifiers(value), cite(value)));
             }
         }
         out
@@ -193,7 +201,7 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     let schema = workspace.schema(store)?;
     let now = workspace.now();
     let resolver = workspace.resolver(Some(now.clone()));
-    let renderer = Renderer { team: &team };
+    let renderer = Renderer { team: &team, marks: &Marks::load(workspace) };
     let behaviours = Behaviours::load(workspace, store)?;
 
     let meanings = Meanings::load(workspace, store, &behaviours, &now)?;
@@ -427,7 +435,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
     let schema = workspace.schema(store)?;
     let now = workspace.now();
     let resolver = workspace.resolver(Some(now.clone()));
-    let renderer = Renderer { team: &team };
+    let renderer = Renderer { team: &team, marks: &Marks::load(workspace) };
     let behaviours = Behaviours::load(workspace, store)?;
 
     let meanings = Meanings::load(workspace, store, &behaviours, &now)?;

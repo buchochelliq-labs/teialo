@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use super::Result;
+use crate::feedback::Marks;
 use crate::{SourceRole, Workspace, compact};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -99,7 +100,14 @@ fn current(view: &EntityView) -> Current {
 }
 
 /// Find the shortest paths from `req.from` to `req.to`.
-pub fn find(workspace: &Workspace, store: &dyn Store, req: &PathRequest, resolve: &dyn Fn(&str) -> Result<EntityView>, notice: &str) -> Result<PathResponse> {
+pub fn find(
+    workspace: &Workspace,
+    store: &dyn Store,
+    req: &PathRequest,
+    resolve: &dyn Fn(&str) -> Result<EntityView>,
+    notice: &str,
+    marks: &Marks,
+) -> Result<PathResponse> {
     let max_hops = req.max_hops.unwrap_or(DEFAULT_HOPS).clamp(1, MAX_HOPS) as usize;
     let mut not_found = Vec::new();
     for id in [&req.from, &req.to] {
@@ -237,6 +245,7 @@ pub fn find(workspace: &Workspace, store: &dyn Store, req: &PathRequest, resolve
                     uses_structure |= is_structure;
                     disputed_any |= disputed;
                     let mut line = format!("{} {}", edge.subject, compact::line(&edge.predicate, value));
+                    line.push_str(&marks.text(&edge.subject, &edge.predicate, value));
                     if is_structure {
                         line.push_str(" (structure)");
                     }

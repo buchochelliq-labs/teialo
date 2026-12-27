@@ -61,3 +61,57 @@ async fn concise_answers_are_shorter_on_the_pilot() {
     assert!(sizes[1] * 100 < sizes[0] * 92, "{sizes:?}");
     session.close().await.unwrap();
 }
+
+/// Agents count and rate what another team published only where the team asks
+/// for it, and an answer is given even when nothing can be counted.
+#[tokio::test]
+async fn borrowed_facts_are_counted_and_rated_only_when_asked() {
+    use teialo_workspace::Graph;
+    let fixture = Fixture::new("shop").unwrap();
+    let sales = fixture.root.join("sales");
+    std::fs::create_dir_all(sales.join("pack")).unwrap();
+    std::fs::create_dir_all(fixture.root.join("shared")).unwrap();
+    let team = |name: &str, shared: &str, more: &str| format!("\n[team]\nname = \"{name}\"\nshared = \"{shared}\"\n{more}\n");
+    let source = "[[source]]\nid = \"terms\"\nlayer = \"repository\"\nkind = \"pack\"\npath = \"pack\"\n";
+    std::fs::write(sales.join("teialo.toml"), team("Sales", "../shared", "") + source).unwrap();
+    std::fs::write(sales.join("pack/terms.yaml"), "entities: [{ id: concept:lead, label: Lead, definition: Someone who asked for a price. }]\n").unwrap();
+    let theirs = Graph::new(teialo_workspace::Workspace::load(&sales).unwrap(), teialo_store::MemoryStore::new());
+    theirs.sync(&Default::default()).unwrap();
+    theirs.publish(&theirs.plan_publication("terms", None, false).unwrap()).unwrap();
+
+    let config = fixture.root.join("teialo.toml");
+    let before = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{before}{}", team("Shop", "shared", ""))).unwrap();
+    let ours = Graph::open(fixture.workspace().unwrap()).unwrap();
+    ours.borrow_facts(&ours.look_at_loan("sales/terms").unwrap()).unwrap();
+    let log = fixture.root.join(".teialo/feedback.log");
+    let ask = json!({ "id": "concept:lead" });
+
+    let mut session = Session::start(&fixture).await.unwrap();
+    assert!(!session.tools().await.unwrap().iter().any(|t| t.name == "ontology_rate"));
+    assert!(session.call("ontology_entity", ask.clone()).await.unwrap().0);
+    assert!(!log.exists(), "off until switched on");
+    session.close().await.unwrap();
+
+    let on = std::fs::read_to_string(&config).unwrap().replace("name = \"Shop\"\n", "name = \"Shop\"\nusage = true\nagent_ratings = true\n");
+    std::fs::write(&config, on).unwrap();
+    let mut session = Session::start(&fixture).await.unwrap();
+    let tools = session.tools().await.unwrap();
+    let rate = tools.iter().find(|t| t.name == "ontology_rate").unwrap();
+    let size = rate.name.len() + rate.description.as_deref().unwrap().len() + serde_json::to_string(&rate.input_schema).unwrap().len();
+    // What a team that wants ratings pays for them, with every request.
+    assert!(size <= 1_000, "{size} characters");
+    assert!(session.call("ontology_entity", ask.clone()).await.unwrap().0);
+    assert!(session.call("ontology_context", json!({ "ids": ["concept:lead"] })).await.unwrap().0);
+    let (ok, rated) = session.call("ontology_rate", json!({ "helped": ["concept:lead definition"] })).await.unwrap();
+    assert!(ok && rated["rated"] == 1, "{rated}");
+    let waiting = Graph::open(fixture.workspace().unwrap()).unwrap().waiting_feedback().unwrap();
+    let said: Vec<_> = waiting.facts["sales/terms"].values().collect();
+    assert!(said.iter().any(|s| s.returned() == 2 && s.agents.helped == 1), "{said:?}");
+
+    std::fs::remove_file(&log).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    let (ok, answer) = session.call("ontology_entity", ask).await.unwrap();
+    assert!(ok && answer["facts"][0].as_str().unwrap().contains("asked for a price"), "{answer}");
+    session.close().await.unwrap();
+}
