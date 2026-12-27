@@ -1,7 +1,7 @@
 //! The graph in an open format, for tools that know nothing of Teialo.
 //!
-//! [`jsonld`] writes JSON-LD 1.1 with one named graph per source, so who said
-//! what survives. Each graph says its facts twice, for two kinds of reader:
+//! [`Graph::export_jsonld`](crate::graph::Graph::export_jsonld) writes JSON-LD 1.1
+//! with one named graph per source, so who said what survives. Each graph says its facts twice, for two kinds of reader:
 //!
 //! - **Plainly**, for tools that read standard vocabularies: what holds now,
 //!   in SKOS, RDFS or whatever term the predicate maps to
