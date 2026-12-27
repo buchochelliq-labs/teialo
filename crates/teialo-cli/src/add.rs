@@ -95,19 +95,8 @@ pub fn run(graph: &Graph, args: Args) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let by = reviewer(args.by)?;
-    if !args.yes {
-        // `--file -` has used standard input, so there is no answer to read.
-        if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
-            bail!("nothing was added: nobody can be asked here. Check the list above, then pass --yes");
-        }
-        print!("Add {} as {}? [y/N] ", count(new, "fact"), ui::safe(&by));
-        std::io::stdout().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().lock().read_line(&mut answer)?;
-        if !["y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
-            note("Nothing was added.");
-            return Ok(ExitCode::SUCCESS);
-        }
+    if !args.yes && !ask(&format!("Add {} as {by}?", count(new, "fact")), "added")? {
+        return Ok(ExitCode::SUCCESS);
     }
     graph.add_facts(&rows, &by)?;
     let workspace = graph.workspace();
@@ -117,8 +106,25 @@ pub fn run(graph: &Graph, args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn count(n: usize, what: &str) -> String {
+pub fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Whether the person says yes. If not, says that nothing was `done`.
+pub fn ask(question: &str, done: &str) -> Result<bool> {
+    // `--file -` has used standard input, so there is no answer to read.
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        bail!("nothing was {done}: nobody can be asked here. Check the list above, then pass --yes");
+    }
+    print!("{} [y/N] ", ui::safe(question));
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    let yes = ["y", "yes"].contains(&answer.trim().to_lowercase().as_str());
+    if !yes {
+        note(&format!("Nothing was {done}."));
+    }
+    Ok(yes)
 }
 
 /// What is worth knowing about each row before it is added, with a style each.

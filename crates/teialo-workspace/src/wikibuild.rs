@@ -159,10 +159,15 @@ enum Standing {
     Agreed,
     Observed,
     Inferred,
+    /// Only other teams say it.
+    Borrowed,
 }
 
 fn standing(value: &Value) -> Standing {
-    let has = |a: Authority| value.sources.iter().any(|p| p.authority == a);
+    if crate::sharing::only_others(&value.sources) {
+        return Standing::Borrowed;
+    }
+    let has = |a: Authority| value.sources.iter().any(|p| p.authority == a && !crate::sharing::is_borrowed(&p.source_id));
     if has(Authority::Reviewed) || has(Authority::Declared) {
         Standing::Agreed
     } else if has(Authority::Observed) {
@@ -366,7 +371,7 @@ fn arrange(layout: &Layout, facts: &[(&str, &Value)], names: &BTreeMap<&str, Str
                 notes.push(sources.collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join("; "));
             }
             if layout.authority {
-                notes.push(value.sources.iter().map(|s| snake(&s.authority)).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", "));
+                notes.push(value.sources.iter().map(crate::sharing::authority).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", "));
             }
             let note = if notes.is_empty() { String::new() } else { format!("_({})_", notes.join(", ")) };
             lines.push(match section.style {
@@ -553,6 +558,7 @@ fn entity_page(
     section_out("Agreed", "Reviewed or declared by the team.", groups.get(&Standing::Agreed).map(Vec::as_slice).unwrap_or_default());
     section_out("Observed", "Read from an artifact, not agreed by the team.", groups.get(&Standing::Observed).map(Vec::as_slice).unwrap_or_default());
     section_out("Inferred", "A guess: confirm before relying on it.", groups.get(&Standing::Inferred).map(Vec::as_slice).unwrap_or_default());
+    section_out("From other teams", "Stated by another team, and not agreed here.", groups.get(&Standing::Borrowed).map(Vec::as_slice).unwrap_or_default());
     section_out("Relationships", "", &relationships);
     if let Some(layout) = layout {
         let names = arranged.iter().map(|(p, _)| Ok((*p, sentence(resolve(p)?.text(vocab::LABEL).unwrap_or(&predicate(p).replace('_', " "))))));

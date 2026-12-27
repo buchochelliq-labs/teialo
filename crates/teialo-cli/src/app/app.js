@@ -119,7 +119,10 @@ const SURE = { reviewed: 'Reviewed', declared: 'Declared', observed: 'Observed',
 
 /** The strongest source's word for how sure a fact is. */
 function sure(fact) {
-  const best = ['reviewed', 'declared', 'observed', 'inferred', 'proposed'].find((a) => fact.sources.some((s) => s.authority === a));
+  // Another team's review is theirs, not ours.
+  const ours = fact.sources.filter((s) => !s.borrowed), from = ours.length ? ours : fact.sources;
+  const best = ['reviewed', 'declared', 'observed', 'inferred', 'proposed'].find((a) => from.some((s) => s.authority === a));
+  if (!ours.length) return h('span', { class: 'chip' }, `${SURE[best] || best} by ${[...new Set(from.filter((s) => s.authority === best).map((s) => s.by || s.source))].join(', ')}`);
   return h('span', { class: best === 'reviewed' || best === 'declared' ? 'chip good' : 'chip' }, SURE[best] || best);
 }
 
@@ -408,8 +411,57 @@ function sources() {
   const where = { central: 'Shared by the organisation', repository: 'This repository', local: 'This machine' };
   return [head('Sources', 'Where the facts come from. Synced facts stay on this machine.', run),
     h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Source', 'Lives in', 'Facts', 'Last synced', 'In a disagreement'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, s.sources.map((x) => h('tr', {}, h('th', { scope: 'row' }, x.source_id), h('td', {}, where[x.layer] || x.layer), h('td', {}, x.record_count.toLocaleString()), h('td', {}, new Date(x.synced_at).toLocaleString()), h('td', {}, rank(x.source_id) < 0 ? 'No priority' : 'Priority ' + (rank(x.source_id) + 1))))))),
+      h('tbody', {}, s.sources.map((x) => h('tr', {}, h('th', { scope: 'row' }, x.source_id), h('td', {}, x.source_id.includes('/') ? `Another team, ${x.version.split(' sha256')[0].replace('v', 'version ')}` : where[x.layer] || x.layer), h('td', {}, x.record_count.toLocaleString()), h('td', {}, new Date(x.synced_at).toLocaleString()), h('td', {}, rank(x.source_id) < 0 ? 'No priority' : 'Priority ' + (rank(x.source_id) + 1))))))),
     s.disabled.length > 0 && h('p', { class: 'soft' }, 'Turned off on this machine: ' + s.disabled.join(', '))];
+}
+
+// ---- Teams ----
+
+const kindList = (kinds) => h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Kind of thing', 'How many', 'Which'].map((t) => h('th', { scope: 'col' }, t)))),
+  h('tbody', {}, kinds.map((k) => h('tr', {}, h('th', { scope: 'row' }, k.name), h('td', {}, k.things.length.toLocaleString()), h('td', {}, named(k.things)))))));
+const named = (names) => names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${(names.length - 8).toLocaleString()} more` : '');
+
+async function teams() {
+  const t = await api('teams'), panel = h('div', {});
+  const open = (title, ...parts) => {
+    const box = h('section', { class: 'panel', tabindex: '-1', 'aria-label': title }, h('h2', {}, title), parts);
+    panel.replaceChildren(box);
+    box.focus();
+  };
+  const close = h('button', { onclick: () => panel.replaceChildren() }, 'Cancel');
+
+  const publish = (id) => act(async () => {
+    const p = await api('publish', { id });
+    open(`Share “${id}” as ${p.team.name}`, kindList(p.kinds),
+      p.withheld > 0 && h('p', { class: 'soft' }, `${plural(p.withheld, 'fact')} left out, because only some people may read them. The other teams are not told.`),
+      p.proposals > 0 && h('p', { class: 'soft' }, `${plural(p.proposals, 'fact')} left out, because nobody has accepted them yet.`),
+      p.unchanged ? h('p', {}, `The other teams already have all of this, as version ${p.version}.`) : [
+        h('p', { class: 'warn' }, 'Copies cannot be recalled. Whoever can read the shared folder can read these facts, and whoever can write there can change them.'),
+        h('div', { class: 'row' }, h('button', { class: 'main', onclick: act(async () => { await api('publish', { id, agreed: p.sha256 }); await refresh(`Published ${plural(p.facts, 'fact')} as version ${p.version}, to ${p.path}.`); }) }, `Share ${plural(p.facts, 'fact')}`), close)]);
+  });
+
+  const borrow = (id) => act(async () => {
+    const l = await api('borrow', { id }), team = l.header.team;
+    open(`Borrow from ${team}`, kindList(l.kinds),
+      l.shared.length > 0 && h('p', {}, `You both describe ${named(l.shared)}. The same id means the same thing, so their facts are added to yours.`),
+      l.disagreements.length > 0 && h('p', { class: 'warn' }, `You would disagree on ${named(l.disagreements)}. Both sides are kept, and shown as a disagreement.`),
+      l.settings.length > 0 && h('p', { class: 'soft' }, `How ${team} sets up ${named(l.settings)} changes nothing here.`),
+      h('div', { class: 'row' }, h('button', { class: 'main', onclick: act(async () => { await api('borrow', { id, agreed: l.sha256 }); await refresh(`Borrowed ${plural(l.facts, 'fact')} from ${team}. Commit teialo.toml to share them with your team.`); }) }, `Borrow ${plural(l.facts, 'fact')}`), close));
+  });
+
+  const table = (heads, rows) => h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows)));
+  return [head('Teams', t.team ? `The other teams know you as ${t.team.name}.` : 'Share facts with other teams, and use theirs.'),
+    t.problem && h('p', { class: 'warn' }, t.problem),
+    panel,
+    h('section', {}, h('h2', {}, 'From other teams'),
+      t.offers.length ? table(['Team', 'Published', 'Facts', 'As of', 'Here', ''], t.offers.map((o) => h('tr', {}, h('th', { scope: 'row' }, o.file ? o.file.team : o.id),
+        h('td', {}, o.file ? `${o.id}, version ${o.file.version}` : o.problem), h('td', {}, o.file ? o.file.facts.toLocaleString() : ''), h('td', {}, o.file ? new Date(o.file.synced_at).toLocaleDateString() : ''),
+        h('td', {}, start(o.here)), h('td', { class: 'end' }, o.file && !o.borrowed && h('button', { class: 'small', 'aria-label': `Look at ${o.id}`, onclick: borrow(o.id) }, 'Look')))))
+        : h('p', { class: 'soft' }, 'Nothing here yet.')),
+    t.team && h('section', {}, h('h2', {}, 'Yours to share'), h('p', { class: 'soft' }, 'Nothing is shared until you choose it here. You see what the other teams would get first.'),
+      table(['Source', 'Facts', ''], t.own.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.id), h('td', {}, s.facts.toLocaleString()),
+        h('td', { class: s.refused ? 'soft' : 'end' }, s.refused ? `Not shared from here: ${s.refused}.` : h('button', { class: 'small', 'aria-label': `Share ${s.id}`, onclick: publish(s.id) }, 'Share')))))),
+  ];
 }
 
 // ---- The frame ----
@@ -428,9 +480,9 @@ async function show() {
   const turn = ++drawing;
   const [page, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
   const arg = decodeURIComponent(rest.join('/'));
-  const at = { thing: '', '': '', add: 'add', review: 'review', sources: 'sources' }[page] ?? '';
-  $('nav').replaceChildren(...[['', 'Explore'], ['add', 'Add facts'], ['review', 'Review'], ['sources', 'Sources']].map(([to, label]) => h('a', { href: '#/' + to, 'aria-current': to === at && 'page' }, label, to === 'review' && home.pending > 0 && h('span', {}, String(home.pending)))));
-  const made = page === 'thing' ? await thingPage(arg) : page === 'add' ? addPage(arg) : page === 'review' ? await review() : page === 'sources' ? sources() : explore();
+  const at = { thing: '', '': '', add: 'add', review: 'review', sources: 'sources', teams: 'teams' }[page] ?? '';
+  $('nav').replaceChildren(...[['', 'Explore'], ['add', 'Add facts'], ['review', 'Review'], ['sources', 'Sources'], ['teams', 'Teams']].map(([to, label]) => h('a', { href: '#/' + to, 'aria-current': to === at && 'page' }, label, to === 'review' && home.pending > 0 && h('span', {}, String(home.pending)))));
+  const made = page === 'thing' ? await thingPage(arg) : page === 'add' ? addPage(arg) : page === 'review' ? await review() : page === 'sources' ? sources() : page === 'teams' ? await teams() : explore();
   if (turn === drawing) $('main').replaceChildren(...made.flat().filter(Boolean));
 }
 

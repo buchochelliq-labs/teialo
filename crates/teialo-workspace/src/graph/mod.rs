@@ -68,6 +68,7 @@ pub use crate::export::{ExportReport, ExportRequest};
 use crate::issues::{self, Scope};
 use crate::meanings::{Meanings, WordMeanings};
 pub use crate::proposals::{Proposal, ProposalRequest};
+use crate::sharing::{self, Loan, Offer, Publication};
 pub use crate::skos::SkosReport;
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
 use crate::{SourceRole, add, compact, evidence, meanings, proposals, wiki};
@@ -166,10 +167,10 @@ pub struct Graph {
 
 struct Shared {
     workspace: Workspace,
-    store: Mutex<Box<dyn Store>>,
+    store: Arc<Mutex<Box<dyn Store>>>,
     /// Counts the changes made through this graph, so a reader's copy knows
     /// when it is out of date.
-    changes: AtomicU64,
+    changes: Arc<AtomicU64>,
 }
 
 /// What one reader may see: a copy of the records, made when first asked and
@@ -602,7 +603,15 @@ impl Graph {
     }
 
     fn shared(workspace: Workspace, store: Box<dyn Store>) -> Self {
-        Self { shared: Arc::new(Shared { workspace, store: Mutex::new(store), changes: AtomicU64::new(0) }), view: None }
+        Self { shared: Arc::new(Shared { workspace, store: Arc::new(Mutex::new(store)), changes: Arc::default() }), view: None }
+    }
+
+    /// The same records with other settings, such as after `teialo.toml`
+    /// changed. One reader's graph stays that reader's.
+    pub fn with_workspace(&self, workspace: Workspace) -> Self {
+        let Shared { store, changes, .. } = &*self.shared;
+        let view = self.view.as_ref().map(|view| View { reader: view.reader.clone(), copy: Mutex::new(None) });
+        Self { shared: Arc::new(Shared { workspace, store: store.clone(), changes: changes.clone() }), view }
     }
 
     /// The same graph as `reader` may see it: every answer leaves out the
@@ -724,6 +733,46 @@ impl Graph {
     pub fn export_skos(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<SkosReport> {
         let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
         Ok(SkosReport { withheld, ..crate::skos::write::turtle(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
+    }
+
+    /// What publishing `source` to the other teams would share, as last synced:
+    /// see [`crate::sharing`]. Nothing is written. A source synced with this
+    /// person's own access is refused unless `own_access` says to share it.
+    pub fn plan_publication(&self, source: &str, folder: Option<&std::path::Path>, own_access: bool) -> Result<Publication> {
+        // From the store itself, as for an export.
+        let store = self.lock();
+        let (open, _) = reader::visible(&**store, &Grants::default())?;
+        let ws = &self.shared.workspace;
+        let plan = sharing::plan(ws, &**store, &open, source, folder).map_err(invalid_request)?;
+        match sharing::own_access(ws, source).filter(|_| !own_access) {
+            Some(why) => Err(GraphError::InvalidRequest(format!("`{source}` was not published: {why}"))),
+            None => Ok(plan),
+        }
+    }
+
+    /// Write what [`Graph::plan_publication`] showed. Copies cannot be recalled.
+    pub fn publish(&self, plan: &Publication) -> Result<()> {
+        Ok(sharing::publish(plan)?)
+    }
+
+    /// What the other teams have put in the shared folder.
+    pub fn offers(&self) -> Result<Vec<Offer>> {
+        self.read(|ws, store| sharing::offers(ws, store).map_err(invalid_request))
+    }
+
+    /// What borrowing a file would bring: `from` is its path, or its id
+    /// (`team/source`) in the shared folder.
+    pub fn look_at_loan(&self, from: &str) -> Result<Loan> {
+        self.read(|ws, store| sharing::look(ws, store, from).map_err(invalid_request))
+    }
+
+    /// Add a loan to `teialo.toml`, and the facts that were looked at to the
+    /// store. A workspace loaded from then on has it as a source.
+    pub fn borrow_facts(&self, loan: &Loan) -> Result<()> {
+        if self.view.is_some() {
+            return Err(GraphError::Config("this is one reader's graph, which only reads: borrow with the graph it came from".into()));
+        }
+        Ok(sharing::borrow(&self.shared.workspace, &mut **self.change()?, loan)?)
     }
 
     /// The proposals waiting for a decision, each with what the graph says now.

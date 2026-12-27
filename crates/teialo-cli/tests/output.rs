@@ -60,6 +60,47 @@ fn a_skos_glossary_comes_in_and_goes_out() {
 }
 
 #[test]
+fn a_source_is_published_and_borrowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let team = |name: &str| {
+        let root = dir.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        assert!(teialo(&root, &["init"]).status.success());
+        let config = std::fs::read_to_string(root.join("teialo.toml")).unwrap();
+        std::fs::write(root.join("teialo.toml"), format!("{config}\n[team]\nname = \"{name}\"\nshared = \"../shared\"\n")).unwrap();
+        std::fs::write(root.join(".ontology/terms.yaml"), format!("entities: [{{ id: term:churn, label: Churn, definition: By {name}. }}]\n")).unwrap();
+        assert!(teialo(&root, &["sync"]).status.success());
+        root
+    };
+    let (sales, finance) = (team("Sales"), team("Finance"));
+    std::fs::create_dir(dir.path().join("shared")).unwrap();
+    let said = |root: &Path, args: &[&str]| {
+        let out = teialo(root, args);
+        (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+
+    // Nobody can be asked here, so nothing is written unless told to.
+    let (ok, out, err) = said(&sales, &["publish", "repo"]);
+    assert!(!ok && out.contains("No kind given: 1 (Churn)") && err.contains("cannot be recalled") && err.contains("nothing was published"), "{out}{err}");
+    assert!(!dir.path().join("shared/sales").exists());
+    let (ok, out, err) = said(&sales, &["publish", "repo", "--yes"]);
+    assert!(ok && out.contains("Published 2 facts as version 1 of sales/repo"), "{out}{err}");
+    let (_, out, _) = said(&sales, &["publish", "repo", "--yes"]);
+    assert!(out.contains("nothing to publish"), "{out}");
+
+    let (_, out, _) = said(&finance, &["borrow"]);
+    assert!(out.starts_with("sales/repo") && out.contains("not borrowed"), "{out}");
+    let (ok, out, err) = said(&finance, &["borrow", "sales/repo"]);
+    assert!(!ok && out.contains("the same id means the same thing: term:churn") && err.contains("would disagree on term:churn"), "{out}{err}");
+    let (ok, out, err) = said(&finance, &["borrow", "sales/repo", "--yes"]);
+    assert!(ok && out.contains("Borrowed 2 facts from Sales (version 1"), "{out}{err}");
+    let (_, out, _) = said(&finance, &["show", "term:churn"]);
+    assert!(out.contains("By Sales.") && out.contains("By Finance.") && out.contains("\"attributed_to\": \"Sales\""), "{out}");
+    let (_, out, _) = said(&finance, &["borrow"]);
+    assert!(out.contains("  borrowed\n"), "{out}");
+}
+
+#[test]
 fn errors_are_plain_and_review_needs_a_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

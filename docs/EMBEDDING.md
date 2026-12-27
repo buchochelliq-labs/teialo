@@ -80,6 +80,8 @@ are these methods, so an agent and your program get the same answer.
 | `digest` | The team's facts as Markdown, to give a model before it starts |
 | `wiki_pages` | The graph as wiki pages: Markdown by path |
 | `export_jsonld` | The graph as [JSON-LD](VOCABULARY.md), written to a file or anything else that is `Write` |
+| `plan_publication`, `publish` | What [sharing a source with other teams](USAGE.md#sharing-facts-between-teams) would write, and writing it |
+| `offers`, `look_at_loan`, `borrow_facts` | What other teams have published, what one would bring, and adding it, as it was looked at, to the graph and `teialo.toml` |
 | `export_skos` | The glossary alone, as [SKOS](VOCABULARY.md#skos-alone), and what SKOS has no way to say |
 
 A `Graph` can be shared between threads (`Arc<Graph>`); calls wait for one

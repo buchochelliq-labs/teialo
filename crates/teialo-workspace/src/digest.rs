@@ -206,7 +206,7 @@ pub fn render(workspace: &Workspace, store: &dyn Store, options: &DigestOptions)
     for subject in store.subjects()? {
         let mut records = store.records_about(&subject)?;
         records.extend(proposals::pending_records(store, &subject)?);
-        let view = resolver.resolve_entity(&subject, &records, &schema);
+        let view = crate::sharing::own_values(resolver.resolve_entity(&subject, &records, &schema));
         let Some(section) = place_of(&behaviours, &view) else { continue };
         if renderer.worth_listing(&view) {
             entries.push((section, renderer.entity(&view, &meanings)));
@@ -442,7 +442,7 @@ fn render_index(workspace: &Workspace, store: &dyn Store, options: &DigestOption
     for subject in store.subjects()? {
         let mut records = store.records_about(&subject)?;
         records.extend(proposals::pending_records(store, &subject)?);
-        let view = resolver.resolve_entity(&subject, &records, &schema);
+        let view = crate::sharing::own_values(resolver.resolve_entity(&subject, &records, &schema));
         if issue_ids.contains(subject.as_str()) {
             issue_views.push(view);
         } else if let Some(section) = place_of(&behaviours, &view).filter(|_| renderer.worth_listing(&view)) {

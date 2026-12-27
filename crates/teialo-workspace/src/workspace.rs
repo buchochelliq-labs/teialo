@@ -162,6 +162,7 @@ impl Workspace {
             let kind = kinds.get(&source.kind).map_err(|e| invalid(e.to_string()))?;
             sources.insert(source.id.clone(), kind.configure(&source.settings).map_err(invalid)?);
         }
+        check_teams(&sources)?;
         Ok(Self {
             root,
             config,
@@ -189,7 +190,8 @@ impl Workspace {
             ..Config::default()
         };
         validate(&config)?;
-        let sources = sources.into_iter().map(|s| (s.info.id.clone(), Box::new(s) as Box<dyn ConfiguredSource>)).collect();
+        let sources: BTreeMap<_, _> = sources.into_iter().map(|s| (s.info.id.clone(), Box::new(s) as Box<dyn ConfiguredSource>)).collect();
+        check_teams(&sources)?;
         Ok(Self {
             root: PathBuf::new(),
             config,
@@ -273,6 +275,19 @@ impl Workspace {
     /// Ids of the configured sources with `role`.
     pub fn sources_with_role(&self, role: SourceRole) -> BTreeSet<String> {
         self.sources.iter().filter(|(_, s)| s.role() == role).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Whether each person syncs `id` with their own access.
+    pub fn synced_with_own_access(&self, id: &str) -> bool {
+        self.sources.get(id).is_none_or(|s| s.own_access())
+    }
+
+    /// A path from `teialo.toml`: see [`SourceContext::resolve_path`].
+    pub fn resolve_path(&self, path: &str) -> PathBuf {
+        match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+            _ => self.root.join(path),
+        }
     }
 
     fn configured(&self, id: &str) -> Result<&dyn ConfiguredSource> {
@@ -392,6 +407,11 @@ impl Workspace {
             background: &self.sources_with_role(SourceRole::Background),
             pinned: pin.filter(|_| locked).map(|p| p.commit.clone()),
         })?;
+        self.fetch(store, config, &*source)
+    }
+
+    /// Replace what `store` has of one source with what `source` gives now.
+    pub(crate) fn fetch(&self, store: &mut dyn Store, config: &SourceConfig, source: &dyn Source) -> Result<(Option<String>, usize, Vec<String>)> {
         let retrieved_at = self.now();
         let (mut records, mut notes) = (Vec::new(), Vec::new());
         let mut cursor: Option<String> = None;
@@ -449,11 +469,26 @@ impl Workspace {
     }
 }
 
+/// `team/source` names another team's source, and nothing else does: that is
+/// how its facts are told from the team's own.
+fn check_teams(sources: &BTreeMap<String, Box<dyn ConfiguredSource>>) -> Result<()> {
+    for (id, source) in sources {
+        match (source.role() == SourceRole::Borrowed, crate::sharing::is_borrowed(id)) {
+            (true, false) => return Err(WorkspaceError::Config(format!("source `{id}` is borrowed, so its id must name the team too: `team/{id}`"))),
+            (false, true) => return Err(WorkspaceError::Config(format!("source id `{id}`: only a borrowed source has a `/` in its id"))),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Source ids are usable and unique, and priorities name them.
 fn validate(config: &Config) -> Result<()> {
     let mut seen = BTreeSet::new();
     for source in &config.sources {
-        if source.id.is_empty() || !source.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        // One `/` at most, between a team and its source.
+        let (team, own) = source.id.split_once('/').unwrap_or(("-", &source.id));
+        if team.is_empty() || own.is_empty() || !team.chars().chain(own.chars()).all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(WorkspaceError::Config(format!("source id `{}` must be non-empty ASCII letters, digits, - or _", source.id)));
         }
         if !seen.insert(&source.id) {

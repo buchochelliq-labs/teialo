@@ -15,16 +15,17 @@ use crate::workspace::{Result, Workspace};
 
 /// Ids of the sources whose facts are the team's own: every source except
 /// those of structure another tool serves (a dbt project's columns) and of background
-/// (wikis). See [`SourceRole`].
+/// (wikis), and other teams'. See [`SourceRole`].
 pub fn team_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
     Ok(store.sources()?.into_iter().filter(|s| matches!(workspace.source_role(&s.source_id), None | Some(SourceRole::Team))).map(|s| s.source_id).collect())
 }
 
-/// Ids of the sources shown to agents by default: the team's, and wiki
+/// Ids of the sources shown to agents by default: the team's, what it borrowed, and wiki
 /// background (labelled as such by every article's `background` fact).
 pub fn shown_sources(workspace: &Workspace, store: &dyn Store) -> Result<BTreeSet<String>> {
     let mut shown = team_sources(workspace, store)?;
     shown.extend(workspace.sources_with_role(SourceRole::Background));
+    shown.extend(workspace.sources_with_role(SourceRole::Borrowed));
     Ok(shown)
 }
 
@@ -118,7 +119,7 @@ pub fn short_sources(value: &Value) -> String {
     }
     let Some(first) = value.sources.first() else { return "[]".to_string() };
     let more = if ids.len() > 1 { format!(" +{}", ids.len() - 1) } else { String::new() };
-    format!("[{} {}{more}]", first.source_id, snake(&first.authority))
+    format!("[{} {}{more}]", first.source_id, crate::sharing::authority(first))
 }
 
 pub(crate) fn qualifiers(value: &Value) -> String {
