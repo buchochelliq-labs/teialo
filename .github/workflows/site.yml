@@ -1,0 +1,35 @@
+name: Site
+
+# The page that Teialo's vocabulary terms point to: site/build.py makes it from
+# docs/VOCABULARY.md. The repository's Pages settings hold the host name.
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/VOCABULARY.md, crates/teialo-workspace/src/export.rs, site/**, .github/workflows/site.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 site/build.py _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -57,6 +57,8 @@ jobs:
       - run: pip install pyyaml
       - run: python3 .github/rab/scripts/release.py check
       - run: python3 .github/rab/scripts/release.py vendored
+      # The page the vocabulary's terms point to (site.yml) can be built.
+      - run: python3 site/build.py target/site
       # Package every published crate as crates.io would (rab.yml).
       - run: cargo publish --workspace --locked --dry-run
       - run: cargo fmt --all --check

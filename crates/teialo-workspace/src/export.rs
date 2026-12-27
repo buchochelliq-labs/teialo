@@ -24,8 +24,9 @@ use teialo_store::{SourceState, Store};
 use crate::workspace::{Result, Workspace, WorkspaceError};
 
 /// Teialo's own terms: `onto:authority` is `<NS>authority`, which is where the
-/// term is described.
-pub const NS: &str = "https://github.com/buchochelliq-labs/teialo/blob/main/docs/VOCABULARY.md#";
+/// term is described. It is part of the names in every exported file, so it is the
+/// same for everyone and never changes. Nothing here fetches it.
+pub const NS: &str = "https://teialo.buchochelliq-labs.com/ns#";
 
 /// What ids become IRIs under when the workspace does not say. It names
 /// nothing outside this workspace: set `[export] base` to share an export.
