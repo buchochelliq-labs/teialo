@@ -36,6 +36,7 @@ types:
   - id: Term
     label: Term
     definition: A word the team uses with one agreed meaning.
+    maps_to: skos:Concept
   - id: Service
     label: Service
     definition: A separately deployed part of the system, owned by one team.
@@ -64,6 +65,7 @@ predicates:
     definition: A service that must answer for this one to work.
     cardinality: many
     range: Service
+    maps_to: dcterms:requires
   - id: exposes
     label: exposes
     cardinality: many
@@ -83,6 +85,7 @@ predicates:
     definition: An earlier decision this one replaces.
     cardinality: many
     range: ArchitectureDecision
+    maps_to: dcterms:replaces
   - id: threatens
     label: threatens
     definition: A service a risk can make fail. Its `valid` range is when.

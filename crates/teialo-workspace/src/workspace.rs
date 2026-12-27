@@ -453,6 +453,9 @@ fn validate(config: &Config) -> Result<()> {
             return Err(WorkspaceError::Config(format!("duplicate source id `{}`", source.id)));
         }
     }
+    if let Some(base) = &config.export.base {
+        crate::export::check_base(base).map_err(WorkspaceError::Config)?;
+    }
     for id in &config.resolution.priority {
         if !seen.contains(id) {
             return Err(WorkspaceError::Config(format!("resolution priority names unknown source `{id}`")));

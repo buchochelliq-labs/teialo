@@ -190,7 +190,7 @@ pub fn facts_as(view: &EntityView, relations: bool, style: Style, keep: impl Fn(
         }
         // What a type is for is Teialo's to read, not a fact about the
         // domain: the full view has it. A disagreement about it is shown.
-        if [vocab::BEHAVIOUR, vocab::SUMMARY].contains(&property.predicate.as_str()) && property.conflict.is_none() {
+        if [vocab::BEHAVIOUR, vocab::SUMMARY, vocab::MAPS_TO].contains(&property.predicate.as_str()) && property.conflict.is_none() {
             continue;
         }
         let name = predicate(&property.predicate);

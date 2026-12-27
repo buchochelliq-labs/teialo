@@ -1,5 +1,6 @@
 """The Python package as a program uses it."""
 
+import json
 import threading
 from pathlib import Path
 
@@ -79,6 +80,15 @@ def test_a_pack_says_what_its_types_are_for():
     pages = cases.wiki_pages()
     assert "## Open deadlines" in pages["matters/matter-acme-v-globex.md"]
     assert cases.overview()["types"]
+
+
+def test_the_graph_can_be_taken_out_as_json_ld():
+    cases = teialo.Graph([firm()])
+    everything = json.loads(cases.export_jsonld(base="https://firm.example/"))
+    assert [graph["@id"] for graph in everything["@graph"]] == ["source:firm"]
+    assert everything["@context"]["id"]["@id"] == "https://firm.example/"
+    with pytest.raises(teialo.TeialoError, match="no synced source"):
+        cases.export_jsonld(sources=["nope"])
 
 
 def test_a_pack_can_be_a_directory(tmp_path):

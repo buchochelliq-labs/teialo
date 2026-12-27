@@ -19,6 +19,11 @@ pub const BEHAVIOUR: &str = "onto:behaviour";
 /// On a predicate, `true`: its value is part of an entity's one-line summary.
 pub const SUMMARY: &str = "onto:summary";
 
+/// On a type or a predicate: the term of a published vocabulary that it is a
+/// case of, such as `skos:broader`. Exports use the term, so other tools can
+/// read the facts; answers do not.
+pub const MAPS_TO: &str = "onto:maps_to";
+
 pub const PREDICATE_TYPE: &str = "onto:Predicate";
 pub const TYPE_TYPE: &str = "onto:Type";
 

@@ -78,6 +78,7 @@ are these methods, so an agent and your program get the same answer.
 | `neighbors` | The relationships around an entity |
 | `digest` | The team's facts as Markdown, to give a model before it starts |
 | `wiki_pages` | The graph as wiki pages: Markdown by path |
+| `export_jsonld` | The graph as [JSON-LD](VOCABULARY.md), written to a file or anything else that is `Write` |
 
 A `Graph` can be shared between threads (`Arc<Graph>`); calls wait for one
 another. To serve the same graph over MCP as well, give it to

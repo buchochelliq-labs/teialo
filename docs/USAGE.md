@@ -162,6 +162,32 @@ it: your sections, in your order, as tables, blocks or lists, with or without
 sources and authority. Disagreements are always listed, whatever the layout,
 and a page says how many facts its layout leaves out.
 
+## Taking your facts out
+
+```sh
+teialo export --out ontology.jsonld                # everything you have synced
+teialo export --out concepts.jsonld --source repo  # one source
+```
+
+This writes [JSON-LD](https://www.w3.org/TR/json-ld11/), which RDF tools read
+without knowing Teialo. Each source is a graph of its own. Names, definitions and links use
+SKOS, PROV-O and the other standard terms your packs map to, and every fact
+keeps its source, authority, dates and qualifiers.
+[VOCABULARY.md](VOCABULARY.md) specifies the format, how to map your own types and
+predicates (`maps_to`), and what is not included.
+
+Before you share a file:
+
+- It holds facts you synced with your own access, and reviewers' names. Limit it with
+  `--source` if not everyone may see them. Facts that `onto:scope` limits
+  are always left out, and the command says how many.
+- Give your names an address, so that they can't be confused with another team's:
+
+```toml
+[export]
+base = "https://data.example.com/ontology/"
+```
+
 ## Adding facts
 
 ```sh

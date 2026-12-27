@@ -13,6 +13,8 @@ pub struct Config {
     pub proposals: ProposalConfig,
     #[serde(default)]
     pub context: ContextConfig,
+    #[serde(default)]
+    pub export: ExportConfig,
     #[serde(default, rename = "source")]
     pub sources: Vec<SourceConfig>,
 }
@@ -47,6 +49,17 @@ pub struct ContextConfig {
     /// Longest digest in characters (about four per token).
     #[serde(default)]
     pub max_chars: Option<usize>,
+}
+
+/// How `teialo export` names what is in the workspace.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportConfig {
+    /// An address the team controls, ending in `/` or `#`: the entity
+    /// `concept:order` is exported as `<base>concept:order`. Without one, the
+    /// names mean nothing outside this workspace.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 /// A `[[source]]` table.

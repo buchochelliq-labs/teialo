@@ -94,3 +94,32 @@ fn facts_are_added_from_the_command_line_and_from_a_file() {
     assert!(run(&["wiki", "build", wiki.to_str().unwrap()]).0);
     assert!(std::fs::read_to_string(wiki.join("metric/metric-item-98.md")).unwrap().contains("value 98"));
 }
+
+#[test]
+fn an_export_is_a_whole_document_with_warnings_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(teialo(root, &["init"]).status.success());
+    let pack = "entities:\n  - { id: concept:order, label: Order }\nclaims:\n  - { subject: concept:order, predicate: rule, object: { literal: Hush }, qualifiers: { 'onto:scope': field:x } }\n";
+    std::fs::write(root.join(".ontology/concepts.yaml"), pack).unwrap();
+    assert!(teialo(root, &["sync"]).status.success());
+    let piped = teialo(root, &["export"]);
+    serde_json::from_slice::<serde_json::Value>(&piped.stdout).unwrap();
+    assert!(String::from_utf8(piped.stderr).unwrap().starts_with("warning: left out 1 fact:"));
+
+    let file = root.join("ontology.jsonld");
+    let args = ["export", "--out", file.to_str().unwrap()];
+    let said = String::from_utf8(teialo(root, &args).stdout).unwrap();
+    assert!(said.starts_with("exported repo                  1\nWrote 1 fact to ") && said.contains("[export]"), "{said}");
+    assert_eq!(std::fs::read(&file).unwrap(), piped.stdout);
+    // One that fails leaves the file that was there.
+    assert!(!teialo(root, &[&args[..], &["--source", "nope"]].concat()).status.success());
+    assert_eq!(std::fs::read(&file).unwrap(), piped.stdout);
+    // The team's address replaces the private one; one that cannot be used is named.
+    let config = std::fs::read_to_string(root.join("teialo.toml")).unwrap();
+    std::fs::write(root.join("teialo.toml"), format!("{config}\n[export]\nbase = \"https://data.example.com/o/\"\n")).unwrap();
+    assert!(!String::from_utf8(teialo(root, &args).stdout).unwrap().contains("[export]"));
+    assert!(std::fs::read_to_string(&file).unwrap().contains("https://data.example.com/o/"));
+    std::fs::write(root.join("teialo.toml"), format!("{config}\n[export]\nbase = \"ontology\"\n")).unwrap();
+    assert!(String::from_utf8(teialo(root, &args).stderr).unwrap().contains("the export's base is `ontology`"));
+}
