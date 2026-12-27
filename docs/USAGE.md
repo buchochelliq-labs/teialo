@@ -304,8 +304,9 @@ teialo feedback send    # shows what waits, then asks
   the digest are not counted.
 - Counting never holds up an answer. If it fails, the answer is given all the same.
 - `agent_ratings` adds a tool to every request of your agents, about 900 characters.
-- If several people share counts through a repository, pull before you send, as you would for
-  any file.
+- People of one team can share at the same time in a folder that they all open directly: each waits
+  for the other, using an empty `.feedback.lock` beside the file. In a repository or a synced
+  copy, nothing can hold the others back: pull before you send, as you would for any file. The lock need not be committed.
 
 **What became of yours:**
 

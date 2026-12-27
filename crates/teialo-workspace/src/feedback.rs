@@ -40,6 +40,9 @@ pub const FORMAT: u32 = 1;
 pub const FILE: &str = "feedback.json";
 /// Longest reason for a challenge, or for keeping a fact.
 pub const MAX_REASON: usize = 300;
+/// Held while the team's file is changed. It stays, empty: taking it away could
+/// let two people in at once.
+const LOCK: &str = ".feedback.lock";
 const HELD: &str = "feedback.json";
 const LOG: &str = "feedback.log";
 /// Past this the machine stops counting until the counts are shared.
@@ -158,6 +161,7 @@ impl Said {
             let count = self.returned.entry(day.clone()).or_default();
             *count = count.saturating_add(*n);
         }
+        self.returned_earlier = self.returned_earlier.saturating_add(other.returned_earlier);
         while self.returned.len() > DAYS {
             let (_, n) = self.returned.pop_first().expect("more than none");
             self.returned_earlier = self.returned_earlier.saturating_add(n);
@@ -624,6 +628,9 @@ pub(crate) fn send(workspace: &Workspace, store: &dyn Store, agreed: &str) -> Re
 fn edit(workspace: &Workspace, change: impl FnOnce(&mut Feedback) -> Result<()>) -> Result<()> {
     let team = Team::of(workspace)?;
     let path = own_file(workspace, &team)?;
+    // Someone else in the team may be sharing too: one after the other, so that
+    // neither writes over what the other added. Let go when this returns.
+    let _lock = lock(&path)?;
     let mut file = match path.exists() {
         true => Feedback::read(&path, &team.id).map_err(|e| error(format!("your team's feedback cannot be added to: {e}. Put it back as it was first")))?,
         false => Feedback::new(&team),
@@ -634,6 +641,18 @@ fn edit(workspace: &Workspace, change: impl FnOnce(&mut Feedback) -> Result<()>)
     file.facts.retain(|_, facts| !facts.is_empty());
     file.write(&path, workspace.now())?;
     gather(workspace).map(|_| ())
+}
+
+fn lock(path: &Path) -> Result<File> {
+    let folder = path.parent().expect("a file in a folder");
+    std::fs::create_dir_all(folder)?;
+    let lock = OpenOptions::new().append(true).create(true).open(folder.join(LOCK))?;
+    match lock.lock() {
+        // Some network folders have no locks. Sharing still works there, one person at a time.
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
+        locked => locked?,
+    }
+    Ok(lock)
 }
 
 fn own_file(workspace: &Workspace, team: &Team) -> Result<PathBuf> {

@@ -314,3 +314,49 @@ fn a_damaged_file_changes_nothing() {
     let view = analytics.view("concept:buyer", None).unwrap().unwrap();
     assert_eq!(view.property("onto:definition").unwrap().values[0].object, Object::Literal("Anyone with a paid order.".into()));
 }
+
+#[test]
+fn people_of_one_team_sharing_at_once_lose_nothing() {
+    let teams = Teams::new("usage = true");
+    let buyer = fact(&teams.graph("Finance"), "buyer", "definition", false);
+    // Several checkouts of Finance's repository, each with its own counts.
+    let graphs: Vec<Graph> = (0..6)
+        .map(|n| {
+            let root = teams.dir.path().join(format!("finance-{n}"));
+            std::fs::create_dir(&root).unwrap();
+            std::fs::copy(teams.root("Finance").join("teialo.toml"), root.join("teialo.toml")).unwrap();
+            Graph::new(Workspace::load(&root).unwrap(), teams.finance.clone())
+        })
+        .collect();
+    let start = std::sync::Barrier::new(graphs.len());
+    std::thread::scope(|threads| {
+        for graph in &graphs {
+            threads.spawn(|| {
+                start.wait();
+                for _ in 0..10 {
+                    graph.count_usage(std::slice::from_ref(&buyer)).unwrap();
+                    graph.send_feedback(&graph.waiting_feedback().unwrap().agreed).unwrap();
+                }
+            });
+        }
+    });
+    let impact = teams.graph("Analytics").impact(true).unwrap();
+    assert_eq!(impact.facts.iter().map(|f| f.returned()).sum::<u64>(), 60);
+}
+
+#[test]
+fn counts_that_waited_for_months_are_all_shared() {
+    let teams = Teams::new("usage = true");
+    let finance = teams.graph("Finance");
+    let buyer = fact(&finance, "buyer", "definition", false);
+    let days = (1..=5).flat_map(|month| (1..=28).map(move |day| format!("2026-{month:02}-{day:02}")));
+    let log: String = days.map(|day| format!("{}\n", serde_json::json!({ "day": day, "facts": { &buyer.source: [&buyer.claim] } }))).collect();
+    std::fs::create_dir_all(teams.root("Finance").join(".teialo")).unwrap();
+    std::fs::write(teams.root("Finance").join(".teialo/feedback.log"), log).unwrap();
+
+    let waiting = finance.waiting_feedback().unwrap();
+    assert_eq!(waiting.facts[&buyer.source][&buyer.claim].returned(), 140);
+    finance.send_feedback(&waiting.agreed).unwrap();
+    let impact = teams.graph("Analytics").impact(true).unwrap();
+    assert_eq!(impact.facts.iter().map(|f| f.returned()).sum::<u64>(), 140);
+}
