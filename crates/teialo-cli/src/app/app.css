@@ -36,7 +36,7 @@ section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lead { font-size: 18px; max-width: 70ch; overflow-wrap: anywhere; }
 .wide { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
 thead th, thead td { border-bottom: 2px solid var(--ink); font-size: 14px; }
 tbody th { font-weight: 400; }
 .what { width: 20%; } .end { width: 1%; white-space: nowrap; }
@@ -52,9 +52,13 @@ tbody th { font-weight: 400; }
 .code figcaption { font-size: 14px; overflow-wrap: anywhere; }
 .code pre { margin: 0; padding: 12px 0; overflow-x: auto; background: var(--page); border: 1px solid var(--line); border-radius: 6px; font: 14px/1.6 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; tab-size: 4; }
 .code .line { display: block; padding-right: 14px; } .code .no { display: inline-block; width: 4ch; margin-right: 14px; text-align: right; color: var(--soft); user-select: none; }
-.chip { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--field); }
+.chip { display: inline-block; overflow-wrap: normal; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--field); }
 .chip.good { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .chip.bad { border-color: var(--warn); color: var(--warn); }
+details.say { margin-top: 6px; }
+details.say summary { font-size: 14px; cursor: pointer; width: fit-content; }
+details.say[open] { display: flex; flex-direction: column; gap: 10px; }
+details.say .row { align-items: flex-end; }
 .warn { color: var(--warn); font-weight: 600; font-size: 15px; }
 a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
 button, input, select, textarea { font: inherit; color: inherit; }

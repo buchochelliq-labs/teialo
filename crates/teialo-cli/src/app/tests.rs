@@ -237,4 +237,29 @@ fn facts_are_shared_and_borrowed_only_as_shown() {
     let source = &churn["properties"][0]["facts"][0]["sources"][0];
     assert_eq!((source["by"].as_str(), source["borrowed"].as_bool()), (Some("Analytics"), Some(true)), "{churn}");
     assert_eq!(server.api("teams", None).1["offers"][0]["here"], "borrowed");
+
+    // What this team says of the borrowed fact, by its name among the teams.
+    let said = |churn: &Json_| {
+        churn["properties"].as_array().unwrap().iter().find(|p| p["predicate"] == "onto:definition").unwrap()["facts"][0]["feedback"][0].clone()
+    };
+    let fact = said(&churn);
+    assert_eq!((fact["source"].as_str(), fact["own"].as_bool()), (Some("analytics/repo"), Some(false)), "{churn}");
+    let with = |more: Json_| {
+        let mut body = json!({ "source": fact["source"], "claim": fact["claim"] });
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        Some(body)
+    };
+    assert_eq!(server.api("judge", with(json!({ "verdict": { "challenged": { "problem": "wrong", "reason": "" } } }))).0, 400);
+    assert_eq!(server.api("judge", with(json!({ "verdict": { "challenged": { "problem": "wrong", "reason": "Too broad" } } }))).0, 200);
+    assert_eq!(said(&server.api("thing?id=concept%3Achurn", None).1)["teams"][0]["challenge"]["reason"], "Too broad");
+    assert_eq!(server.api("rate", with(json!({ "helped": true }))).0, 200);
+    assert_eq!(server.api("rate", with(json!({ "helped": true, "source": "finance/repo" }))).0, 400, "not its own");
+    let (_, teams) = server.api("teams", None);
+    assert_eq!(server.api("send", Some(json!({ "agreed": "1:other" }))).0, 400);
+    assert_eq!(server.api("send", Some(json!({ "agreed": teams["waiting"]["agreed"] }))).0, 200);
+    assert_eq!(server.api("teams", None).1["waiting"]["facts"], json!({}));
+    // The other team sees it.
+    analytics.gather_feedback().unwrap();
+    let impact = analytics.impact(true).unwrap();
+    assert!(impact.facts[0].open() && impact.facts[0].teams[0].people.helped == 1, "{impact:?}");
 }

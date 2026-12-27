@@ -247,7 +247,7 @@ fn hash(lines: &[&str]) -> String {
 }
 
 /// `a, b and 3 more`
-fn listed(names: &[&str], most: usize) -> String {
+pub(crate) fn listed(names: &[&str], most: usize) -> String {
     let shown = names.iter().take(most).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
     if names.len() > most { format!("{shown} and {} more", names.len() - most) } else { shown }
 }
@@ -258,7 +258,7 @@ fn check_id(id: &str) -> std::result::Result<(), String> {
 }
 
 /// A team's name is shown wherever its facts are, so it is one short line.
-fn check_name(name: &str) -> std::result::Result<(), String> {
+pub(crate) fn check_name(name: &str) -> std::result::Result<(), String> {
     let good = !name.trim().is_empty() && name.chars().count() <= MAX_NAME && !name.chars().any(char::is_control);
     if good { Ok(()) } else { Err(format!("a team's name is one line of at most {MAX_NAME} characters")) }
 }

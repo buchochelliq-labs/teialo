@@ -34,6 +34,13 @@ pub struct TeamConfig {
     /// The folder the teams share, relative to the workspace root.
     #[serde(default)]
     pub shared: Option<String>,
+    /// Count which borrowed facts agents here are given: see
+    /// [`crate::feedback`]. The counts stay on each machine until shared.
+    #[serde(default)]
+    pub usage: bool,
+    /// Give agents a tool to say whether a borrowed fact helped.
+    #[serde(default)]
+    pub agent_ratings: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

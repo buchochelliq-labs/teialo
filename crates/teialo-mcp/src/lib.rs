@@ -2,7 +2,9 @@
 //! [`teialo_workspace::Graph`], which a program can also call directly.
 //!
 //! Every tool is read-only except `ontology_propose`, which records a pending
-//! proposal in machine-local state. No tool syncs sources, accepts proposals or
+//! proposal in machine-local state, and `ontology_rate`, which records there
+//! whether another team's facts helped and is only offered when `teialo.toml`
+//! turns it on. No tool syncs sources, accepts proposals or
 //! writes repository files; those stay with the person through the `teialo` CLI.
 
 use std::sync::Arc;
@@ -13,9 +15,9 @@ use rmcp::{Json, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use teialo_store::Store;
 pub use teialo_workspace::graph::{
     ContextRequest, ContextResponse, EntityRequest, EntityResponse, EvidenceRequest, EvidenceResponse, Health, OverviewRequest, OverviewResponse, Path,
-    PathRequest, PathResponse, Proposal, ProposalRequest, SearchRequest, SearchResponse, StatusResponse,
+    PathRequest, PathResponse, Proposal, ProposalRequest, RateRequest, RateResponse, SearchRequest, SearchResponse, StatusResponse,
 };
-use teialo_workspace::{Graph, GraphError, Workspace};
+use teialo_workspace::{Graph, GraphError, Workspace, feedback};
 
 pub const INSTRUCTIONS: &str = "\
 The team's agreed facts about its data: definitions, grain, ownership, relationships and decisions, \
@@ -23,9 +25,9 @@ including facts the dbt code and tests do not show. Before answering a design or
 the models and concepts involved: ontology_context takes dbt node ids (model.<project>.<name>) or words and \
 returns their facts, the relationships between them and, under `paths`, how the ones you name connect, in one \
 call; ontology_entity gives one entity in detail. When a search \
-finds nothing or the domain is unfamiliar, ontology_overview shows what kinds of things are recorded. Answers are \
-compact by default and, when another tool serves the structure (columns, keys), leave out facts only it asserts. \
-Cite each fact's source and authority; `team/source` is another team's. Report unresolved conflicts and ask; never pick a winner. \
+finds nothing or the domain is unfamiliar, ontology_overview shows what is recorded. Answers are \
+compact and, when another tool serves the structure (columns, keys), leave out facts only it asserts. \
+Cite each fact's source and authority; `team/source` is another team's. Pass on any CHALLENGED mark. Report unresolved conflicts and ask; never pick a winner. \
 When a word is under `meanings`, say which meaning you used and that there are others; without `use`, ask. Pass on `mixed_meanings`. \
 Mention open known issues listed for entities you use; fixed ones are left out unless asked for. \
 Wiki articles (type Document, under `background`) are unreviewed: cite them as such, never as \
@@ -52,7 +54,24 @@ impl OntologyServer {
 
     /// Serve a graph a host already has.
     pub fn over(graph: impl Into<Arc<Graph>>) -> Self {
-        Self { graph: graph.into(), tool_router: Self::tool_router() }
+        let graph = graph.into();
+        let mut tool_router = Self::tool_router();
+        // A tool costs context in every request, so this one is there only for
+        // a team that wants it and has something to rate.
+        let workspace = graph.workspace();
+        if !(workspace.config.team.agent_ratings && feedback::borrows(workspace)) {
+            tool_router.remove_route("ontology_rate");
+        }
+        Self { graph, tool_router }
+    }
+
+    /// Give the answer, and count the borrowed facts in it. An answer is given
+    /// whether or not they can be counted.
+    fn counted<T>(&self, result: Result<T, GraphError>, borrowed: impl Fn(&T) -> &[feedback::Fact]) -> Result<Json<T>, String> {
+        if let Ok(response) = &result {
+            _ = self.graph.count_usage(borrowed(response));
+        }
+        answer(result)
     }
 
     #[tool(
@@ -84,7 +103,7 @@ impl OntologyServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     pub async fn ontology_entity(&self, Parameters(req): Parameters<EntityRequest>) -> Result<Json<EntityResponse>, String> {
-        answer(self.graph.entity(req))
+        self.counted(self.graph.entity(req), |r| &r.borrowed)
     }
 
     #[tool(
@@ -92,7 +111,7 @@ impl OntologyServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     pub async fn ontology_context(&self, Parameters(req): Parameters<ContextRequest>) -> Result<Json<ContextResponse>, String> {
-        answer(self.graph.context(req))
+        self.counted(self.graph.context(req), |r| &r.borrowed)
     }
 
     #[tool(
@@ -117,6 +136,14 @@ impl OntologyServer {
     )]
     pub async fn ontology_propose(&self, Parameters(req): Parameters<ProposalRequest>) -> Result<Json<Proposal>, String> {
         answer(self.graph.propose(req))
+    }
+
+    #[tool(
+        description = "Say which facts from other teams (`team/source`) helped with the task and which did not. Optional: at most once per task, at its end, and only for facts you relied on. It does not say whether they are correct.",
+        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false)
+    )]
+    pub async fn ontology_rate(&self, Parameters(req): Parameters<RateRequest>) -> Result<Json<RateResponse>, String> {
+        answer(self.graph.rate_as_agent(&req))
     }
 }
 

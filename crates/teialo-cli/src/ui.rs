@@ -15,7 +15,8 @@ use rich::r#box::{ROUNDED, SIMPLE_HEAD};
 use rich::{Cell, ColumnOptions, Console, Justify, Overflow, Panel, Renderable, Style, Table, Text, Tree};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Completeness, Neighborhood, SourceState};
-use teialo_workspace::compact;
+use teialo_workspace::compact::{self, predicate};
+use teialo_workspace::feedback::{Impact, Opinion};
 use teialo_workspace::graph::{Basis, Cited, CodeState, Excerpt, PlannedFact};
 use teialo_workspace::meanings::WordMeanings;
 use teialo_workspace::proposals::ProposalRequest;
@@ -226,6 +227,52 @@ pub fn state(offer: &Offer) -> String {
         (_, true, None) => "borrowed: sync".into(),
         _ => "borrowed".into(),
     }
+}
+
+/// Where one team stands on a fact.
+pub fn standing(team: &Opinion) -> String {
+    match (&team.challenge, &team.kept, &team.checked) {
+        (Some(c), None, _) => format!("challenged as {}: {}", c.problem.words(), c.reason),
+        (Some(c), Some(k), _) => format!("challenged as {}: {}\nkept: {}", c.problem.words(), c.reason, k.reason),
+        (None, _, Some(day)) => format!("checked {day}"),
+        (None, _, None) => "not checked".into(),
+    }
+}
+
+/// `teialo impact` and `teialo feedback`: each fact, and what each team says of it.
+pub fn impact(impact: &Impact) -> Table {
+    let mut rows = table(&[
+        ("Fact", Column::Text),
+        ("Says", Column::Text),
+        ("Team", Column::Text),
+        ("Given to agents", Column::Number),
+        ("Last 30 days", Column::Number),
+        ("Helped agents", Column::Short),
+        ("Helped people", Column::Short),
+        ("Standing", Column::Text),
+    ]);
+    for fact in &impact.facts {
+        let t = &fact.target;
+        for (i, team) in fact.teams.iter().enumerate() {
+            let first = |value: String, style: &str| text(if i == 0 { &value } else { "" }, style);
+            let style = match (&team.challenge, &team.kept, &team.checked) {
+                (Some(_), None, _) => "bold yellow",
+                (None, _, Some(_)) => "green",
+                _ => "dim",
+            };
+            rows.add_row_text(vec![
+                first(format!("{}, {}", t.label, predicate(&t.predicate)), "bold cyan"),
+                first(t.value.clone(), ""),
+                text(&team.team, ""),
+                text(&team.returned.to_string(), ""),
+                text(&team.lately.to_string(), ""),
+                text(&crate::feedback::votes(team.agents), ""),
+                text(&crate::feedback::votes(team.people), ""),
+                text(&standing(team), style),
+            ]);
+        }
+    }
+    rows
 }
 
 /// `teialo borrow`: what the other teams have published.

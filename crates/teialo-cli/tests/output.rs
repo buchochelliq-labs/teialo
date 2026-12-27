@@ -98,6 +98,26 @@ fn a_source_is_published_and_borrowed() {
     assert!(out.contains("By Sales.") && out.contains("By Finance.") && out.contains("\"attributed_to\": \"Sales\""), "{out}");
     let (_, out, _) = said(&finance, &["borrow"]);
     assert!(out.contains("  borrowed\n"), "{out}");
+
+    // What Finance says of it goes back to Sales.
+    let (ok, _, err) = said(&finance, &["feedback", "check", "Churn", "colour"]);
+    assert!(!ok && err.contains("It says: definition, label"), "{err}");
+    let challenge = ["feedback", "challenge", "Churn", "definition", "Pauses do not count"];
+    let (ok, out, err) = said(&finance, &challenge);
+    assert!(!ok && out.contains("By Sales. (sales/repo)") && err.contains("nothing was said"), "{out}{err}");
+    assert!(said(&finance, &[&challenge[..], &["--yes"]].concat()).0);
+    let (ok, out, err) = said(&finance, &["feedback", "rate", "Churn", "definition", "--helped"]);
+    assert!(ok && out.contains("stays on this machine"), "{out}{err}");
+    let (ok, out, err) = said(&finance, &["feedback", "send", "--yes"]);
+    assert!(ok && out.contains("1 fact from `sales/repo`: given to agents 0 times, rated 1 time"), "{out}{err}");
+    assert!(said(&sales, &["sync"]).0);
+    let (ok, out, err) = said(&sales, &["impact"]);
+    assert!(ok && out.starts_with("term:churn definition  Finance  given 0 times  people: helped 1 of 1  challenged as wrong: Pauses do not count\n"), "{out}");
+    assert!(err.contains("1 challenged fact waits for your answer"), "{err}");
+    let (ok, out, err) = said(&sales, &["feedback", "keep", "Churn", "definition", "They do for us", "--yes"]);
+    assert!(ok, "{out}{err}");
+    assert!(said(&finance, &["sync"]).0);
+    assert!(said(&finance, &["feedback"]).1.contains("kept: They do for us"));
 }
 
 #[test]

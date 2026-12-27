@@ -27,7 +27,7 @@ use teialo_workspace::behaviours::{Behaviours, Place, is_schema_entry};
 use teialo_workspace::graph::{GraphError, NewFact, SearchRequest, instruction_like};
 use teialo_workspace::layouts::{self, Layout};
 use teialo_workspace::meanings::{Choice, Meanings};
-use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact, sharing};
+use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact, feedback, sharing};
 
 use crate::{share, ui};
 
@@ -103,6 +103,9 @@ fn router(graph: Graph, by: String, key: String, port: u16) -> Router {
         .route("/teams", get(teams))
         .route("/publish", post(publish))
         .route("/borrow", post(borrow))
+        .route("/judge", post(judge))
+        .route("/rate", post(rate))
+        .route("/send", post(send))
         .layer(middleware::from_fn_with_state(app.clone(), with_key));
     let file = |kind: &'static str, body: &'static str| get(move || async move { ([(header::CONTENT_TYPE, kind)], body) });
     Router::new()
@@ -227,6 +230,8 @@ async fn home(State(app): Shared) -> Response {
             let team = ws.root.canonicalize().ok().and_then(|root| root.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
             Ok(json!({
                 "team": team,
+                // What the other teams call this one, once it has a name.
+                "teams": sharing::Team::of(ws).ok().map(|t| t.name),
                 "by": app.by,
                 "types": types,
                 "all_types": declared_types.iter().map(|id| name(id)).collect::<Vec<_>>(),
@@ -264,6 +269,8 @@ struct Id {
 async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
     answer(app, move |app| {
         let view = app.graph().view(&id, None)?;
+        // Without a team name there is no feedback, and that is no error here.
+        let said: Vec<_> = [true, false].into_iter().filter_map(|own| app.graph().impact(own).ok()).flat_map(|i| i.facts).filter(|f| f.target.subject == id).collect();
         app.graph().read(|ws, store| {
             let label = |id: &str| -> Result<String, GraphError> {
                 let records = store.records_about(id)?;
@@ -274,7 +281,12 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
             let removable = |sources: &[Provenance]| {
                 sources.iter().any(|p| Some(&p.source_id) == own.as_ref() && p.locator.as_deref().is_some_and(|l| l.strip_prefix(add::FILE).is_some_and(|rest| rest.starts_with('#'))))
             };
-            let fact = |value: &Value, state: &str| -> Result<Json_, GraphError> {
+            let fact = |predicate: &str, value: &Value, state: &str| -> Result<Json_, GraphError> {
+                let own = sharing::Team::of(ws).ok().map(|t| format!("{}/", t.id));
+                let about = feedback::names(ws, &id, predicate, value).into_iter().map(|f| {
+                    let teams = said.iter().find(|s| s.target.fact == f).map(|s| &s.teams);
+                    json!({ "source": f.source, "claim": f.claim, "own": own.as_ref().is_some_and(|o| f.source.starts_with(o)), "teams": teams })
+                });
                 let entity = value.object.entity();
                 let text = match entity {
                     Some(target) => label(target)?,
@@ -289,6 +301,7 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
                     "sources": value.sources.iter().map(|p| json!({ "source": p.source_id, "authority": p.authority, "by": p.attributed_to, "at": p.locator, "why": p.rationale, "borrowed": sharing::is_borrowed(&p.source_id) })).collect::<Vec<_>>(),
                     "state": state,
                     "instructions": instruction_like(&text),
+                    "feedback": if state == "proposed" { Vec::new() } else { about.collect::<Vec<_>>() },
                     // The label and type that came with it are not facts of their own here.
                     "removable": state != "proposed" && removable(&value.sources),
                 }))
@@ -304,17 +317,17 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
                                 ConflictStatus::ResolvedByPriority { .. } if p.values.iter().any(|v| v.object == value.object) => "chosen",
                                 ConflictStatus::ResolvedByPriority { .. } => "not_chosen",
                             };
-                            facts.push(fact(value, state)?);
+                            facts.push(fact(&p.predicate, value, state)?);
                         }
                     }
                     None => {
                         for value in &p.values {
-                            facts.push(fact(value, "agreed")?);
+                            facts.push(fact(&p.predicate, value, "agreed")?);
                         }
                     }
                 }
                 for value in &p.pending {
-                    facts.push(fact(value, "proposed")?);
+                    facts.push(fact(&p.predicate, value, "proposed")?);
                 }
                 properties.push(json!({ "predicate": p.predicate, "label": label(&p.predicate)?, "facts": facts }));
             }
@@ -503,7 +516,15 @@ async fn confirm(State(app): Shared, Json(confirmed): Json<Confirmed>) -> Respon
 }
 
 async fn sync(State(app): Shared) -> Response {
-    answer(app, |app| Ok(json!(app.graph().sync(&SyncOptions::default())?))).await
+    answer(app, |app| {
+        let mut reports = json!(app.graph().sync(&SyncOptions::default())?);
+        let problems = app.graph().gather_feedback()?;
+        if let (Some(reports), false) = (reports.as_array_mut(), problems.is_empty()) {
+            reports.push(json!({ "source_id": "feedback from other teams", "outcome": "failed", "error": problems.join(" ") }));
+        }
+        Ok(reports)
+    })
+    .await
 }
 
 /// What this team can share, and what the others have.
@@ -523,7 +544,7 @@ async fn teams(State(app): Shared) -> Response {
         };
         let offers: Vec<_> =
             offers.iter().map(|o| json!({ "id": o.id, "file": o.header, "problem": o.problem, "borrowed": o.borrowed, "here": ui::state(o) })).collect();
-        Ok(json!({ "team": team.as_ref().ok(), "problem": team.as_ref().err().cloned().or(problem), "own": own, "offers": offers }))
+        Ok(json!({ "team": team.as_ref().ok(), "problem": team.as_ref().err().cloned().or(problem), "own": own, "offers": offers, "impact": graph.impact(true).ok(), "waiting": graph.waiting_feedback()?, "counting": graph.workspace().config.team.usage }))
     })
     .await
 }
@@ -567,6 +588,46 @@ async fn borrow(State(app): Shared, Json(sharing): Json<Sharing>) -> Response {
             *graph = Arc::new(share::start(&graph, &loan).map_err(|e| GraphError::Config(format!("{e:#}")))?);
         }
         Ok(json!(loan))
+    })
+    .await
+}
+
+/// A fact by its name among the teams, and what a person says of it.
+#[derive(Deserialize)]
+struct Judged {
+    #[serde(flatten)]
+    fact: feedback::Fact,
+    verdict: feedback::Verdict,
+}
+
+async fn judge(State(app): Shared, Json(judged): Json<Judged>) -> Response {
+    answer(app, move |app| Ok(json!(app.graph().judge(&judged.fact, &judged.verdict)?))).await
+}
+
+#[derive(Deserialize)]
+struct Rated {
+    #[serde(flatten)]
+    fact: feedback::Fact,
+    helped: bool,
+}
+
+async fn rate(State(app): Shared, Json(rated): Json<Rated>) -> Response {
+    answer(app, move |app| {
+        app.graph().rate(&[rated.fact], feedback::By::Person, rated.helped)?;
+        Ok(json!({}))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Agreed {
+    agreed: String,
+}
+
+async fn send(State(app): Shared, Json(shown): Json<Agreed>) -> Response {
+    answer(app, move |app| {
+        app.graph().send_feedback(&shown.agreed)?;
+        Ok(json!({}))
     })
     .await
 }
