@@ -169,7 +169,7 @@ impl Renderer<'_> {
                 let text = object(&value.object);
                 out.push_str(&format!("  - pending proposal, not a fact: {predicate} = {text}{}\n", crate::compact::instruction_marker(&text)));
             }
-            if [vocab::LABEL, vocab::DEFINITION, vocab::ALIAS, vocab::TYPE].contains(&property.predicate.as_str()) {
+            if [vocab::LABEL, vocab::DEFINITION, vocab::ALIAS, vocab::HIDDEN_ALIAS, vocab::TYPE].contains(&property.predicate.as_str()) {
                 continue;
             }
             for value in property.values.iter().filter(|v| self.is_team(v)) {
@@ -260,7 +260,10 @@ fn clip(text: &str, max: usize) -> String {
 /// The short name agents and people use for an id: `fct_mrr` for
 /// `model.acme.fct_mrr`, `mrr` for `concept:mrr`.
 fn short_name(id: &str) -> &str {
-    let id = id.split('#').next().unwrap_or(id);
+    if let Some(name) = crate::compact::address_name(id) {
+        return name;
+    }
+    let id = vocab::whole(id).unwrap_or(id);
     id.rsplit(['.', ':']).next().unwrap_or(id)
 }
 

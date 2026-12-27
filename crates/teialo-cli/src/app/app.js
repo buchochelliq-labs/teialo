@@ -89,7 +89,9 @@ function some(items, make, wrap) {
 function explore() {
   const results = h('div', { class: 'groups' });
   const byKind = () => home.types.map((t) => [t.label, home.things.filter((x) => (t.id ? x.types.includes(t.id) : !x.types.length))]);
-  const row = (x) => h('tr', {}, h('th', { scope: 'row', class: 'what' }, thingLink(x.id, x.label)), h('td', {}, x.about || h('span', { class: 'soft' }, x.id)), h('td', { class: 'end' }, x.disputed && h('span', { class: 'chip bad' }, 'Disagreement')));
+  // Two glossaries can each have a Revenue: the id tells them apart.
+  const named = home.things.reduce((n, x) => n.set(x.label, (n.get(x.label) || 0) + 1), new Map());
+  const row = (x) => h('tr', {}, h('th', { scope: 'row', class: 'what' }, thingLink(x.id, x.label)), h('td', {}, x.about, (!x.about || named.get(x.label) > 1) && h('div', { class: 'soft' }, x.id)), h('td', { class: 'end' }, x.disputed && h('span', { class: 'chip bad' }, 'Disagreement')));
   const show = (groups) => results.replaceChildren(...groups.filter(([, things]) => things.length).map(([title, things]) => h('section', {}, h('h2', {}, `${title} (${things.length.toLocaleString()})`), some(things, row, (rows) => h('div', { class: 'wide' }, h('table', {}, h('tbody', {}, rows)))))));
   let asked = 0;
   const search = h('input', { type: 'search', placeholder: 'A name, or a word from a definition', oninput: async () => {

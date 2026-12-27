@@ -85,18 +85,58 @@ pub fn check_base(text: &str) -> std::result::Result<(), String> {
     Err(format!("the export's base is `{text}`; it must be an address such as `https://data.example.com/ontology/`, ending in `/` or `#`"))
 }
 
-/// An `http(s)` address that is an IRI as it stands, in ASCII.
+/// Whether an id names the same thing everywhere, and so is its own IRI.
+pub(crate) fn is_address(id: &str) -> bool {
+    is_web_address(id)
+        || id
+            .strip_prefix("urn:")
+            .and_then(|rest| rest.split_once(':'))
+            .is_some_and(|(space, name)| space.len() > 1 && space.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !name.is_empty() && is_path(name))
+}
+
+/// The IRI of an entity, type or predicate.
+pub(crate) fn iri(base: &str, id: &str) -> String {
+    match id.strip_prefix("onto:") {
+        Some(term) => format!("{NS}{}", encode(term)),
+        None if is_address(id) && !id.starts_with(base) && !id.starts_with(NS) => id.to_string(),
+        None => format!("{base}{}", encode(id)),
+    }
+}
+
+/// The id that [`iri`] made `iri` from, if it is under `base`.
+#[cfg(feature = "skos")]
+pub(crate) fn id_under(base: &str, iri: &str) -> Option<String> {
+    let encoded = iri.strip_prefix(base).filter(|rest| !rest.is_empty())?;
+    let mut bytes = Vec::new();
+    let mut rest = encoded.as_bytes();
+    while let [first, tail @ ..] = rest {
+        let hex = (*first == b'%').then(|| std::str::from_utf8(tail.get(..2)?).ok()).flatten();
+        bytes.push(hex.map_or(Some(*first), |hex| u8::from_str_radix(hex, 16).ok())?);
+        rest = &tail[if hex.is_some() { 2 } else { 0 }..];
+    }
+    String::from_utf8(bytes).ok().filter(|id| encode(id) == encoded)
+}
+
+/// The whole address of a term that [`check_term`] accepts.
+pub(crate) fn expand(term: &str) -> String {
+    let standard = term.split_once(':').and_then(|(prefix, name)| Some(format!("{}{name}", STANDARDS.iter().find(|(p, _)| *p == prefix)?.1)));
+    standard.unwrap_or_else(|| term.to_string())
+}
+
+/// Characters an IRI can have after its host, with whole `%` escapes.
+fn is_path(rest: &str) -> bool {
+    let bytes = rest.as_bytes();
+    rest.matches('#').count() <= 1
+        && rest.chars().all(|c| c.is_alphanumeric() || "-._~:/?#@!$&'()*+,;=%".contains(c))
+        && bytes.iter().enumerate().all(|(i, b)| *b != b'%' || bytes.get(i + 1..i + 3).is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)))
+}
+
+/// An `http(s)` address that is an IRI as it stands.
 fn is_web_address(text: &str) -> bool {
     let Some(rest) = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let (name, port) = host.split_once(':').unwrap_or((host, ""));
-    let bytes = rest.as_bytes();
-    !name.is_empty()
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-        && port.chars().all(|c| c.is_ascii_digit())
-        && rest.matches('#').count() <= 1
-        && rest.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/?#@!$&'()*+,;=%".contains(c))
-        && bytes.iter().enumerate().all(|(i, b)| *b != b'%' || bytes.get(i + 1..i + 3).is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)))
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') && port.chars().all(|c| c.is_ascii_digit()) && is_path(rest)
 }
 
 /// Two ids never get the same text, and it can be read back.
@@ -114,16 +154,16 @@ fn encode(id: &str) -> String {
 
 /// What the packs map to standard terms, as resolved now.
 #[derive(Default)]
-struct Mappings {
+pub(crate) struct Mappings {
     /// Id of a type or predicate → the term.
-    terms: BTreeMap<String, String>,
+    pub terms: BTreeMap<String, String>,
     /// Predicates whose value is a literal.
-    literal: BTreeSet<String>,
-    types: BTreeSet<String>,
+    pub literal: BTreeSet<String>,
+    pub types: BTreeSet<String>,
 }
 
 impl Mappings {
-    fn load(workspace: &Workspace, store: &dyn Store) -> Result<Self> {
+    pub fn load(workspace: &Workspace, store: &dyn Store) -> Result<Self> {
         let mut out = Self::default();
         let ids: BTreeSet<String> = store.records_with_predicate(vocab::MAPS_TO)?.into_iter().map(|r| r.claim.subject).collect();
         let (schema, resolver) = (workspace.schema(store)?, workspace.resolver(Some(workspace.now())));
@@ -172,7 +212,7 @@ impl Writer {
     fn iri(&self, id: &str) -> String {
         match id.strip_prefix("onto:") {
             Some(term) => format!("teialo:{}", encode(term)),
-            None if is_web_address(id) && !id.starts_with(&self.base) && !id.starts_with(NS) => id.to_string(),
+            None if is_address(id) && !id.starts_with(&self.base) && !id.starts_with(NS) => id.to_string(),
             None => format!("id:{}", encode(id)),
         }
     }
@@ -245,6 +285,7 @@ impl Writer {
             }
             (vocab::LABEL, _) if text.is_some() => Some("skos:prefLabel"),
             (vocab::ALIAS, _) if text.is_some() => Some("skos:altLabel"),
+            (vocab::HIDDEN_ALIAS, _) if text.is_some() => Some("skos:hiddenLabel"),
             (vocab::DEFINITION, _) if text.is_some() => Some("skos:definition"),
             (vocab::SUBTYPE_OF, Object::Entity(_)) => Some("rdfs:subClassOf"),
             // A term for a link says nothing true of a text, nor the other way.
@@ -304,11 +345,15 @@ fn moment(text: &str) -> Value {
     datatype.map_or_else(|| json!(text), |datatype| json!({ "@value": text, "@type": datatype }))
 }
 
-/// Write `store` as JSON-LD: the same text for the same records, with one
-/// entity or statement a line, so two exports can be compared.
-pub(crate) fn jsonld(workspace: &Workspace, store: &dyn Store, request: &ExportRequest, out: &mut dyn Write) -> Result<ExportReport> {
-    let base = request.base.clone().or_else(|| workspace.config.export.base.clone()).unwrap_or_else(|| DEFAULT_BASE.to_string());
-    check_base(&base).map_err(WorkspaceError::Config)?;
+/// The base an export's names are under.
+pub(crate) fn base(workspace: &Workspace, request: &ExportRequest) -> Result<String> {
+    let base = request.base.as_deref().or(workspace.config.export.base.as_deref()).unwrap_or(DEFAULT_BASE);
+    check_base(base).map_err(WorkspaceError::Config)?;
+    Ok(base.to_string())
+}
+
+/// The sources to export.
+pub(crate) fn sources(store: &dyn Store, request: &ExportRequest) -> Result<Vec<SourceState>> {
     let mut states = store.sources()?;
     if let Some(only) = &request.sources {
         if let Some(unknown) = only.iter().find(|id| !states.iter().any(|s| s.source_id == **id)) {
@@ -316,6 +361,14 @@ pub(crate) fn jsonld(workspace: &Workspace, store: &dyn Store, request: &ExportR
         }
         states.retain(|s| only.contains(&s.source_id));
     }
+    Ok(states)
+}
+
+/// Write `store` as JSON-LD: the same text for the same records, with one
+/// entity or statement a line, so two exports can be compared.
+pub(crate) fn jsonld(workspace: &Workspace, store: &dyn Store, request: &ExportRequest, out: &mut dyn Write) -> Result<ExportReport> {
+    let base = base(workspace, request)?;
+    let states = sources(store, request)?;
     let writer = Writer { base, now: workspace.now(), mappings: Mappings::load(workspace, store)? };
     let mut by_source: BTreeMap<String, Vec<Record>> = states.iter().map(|s| (s.source_id.clone(), Vec::new())).collect();
     for subject in store.subjects()? {

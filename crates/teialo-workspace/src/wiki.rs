@@ -270,7 +270,7 @@ impl Source for WikiSource {
 
     fn fetch(&self, _cursor: Option<&str>) -> Result<Page, SourceError> {
         let (records, hash) = self.load()?;
-        Ok(Page { records, next_cursor: None, version: Some(hash) })
+        Ok(Page { records, version: Some(hash), ..Page::default() })
     }
 }
 

@@ -78,7 +78,9 @@ impl TextIndex {
             .collect();
         // Columns (`<asset id>#<column>`) rank after models and concepts: a model
         // has many columns, which would otherwise crowd the entities themselves out.
-        hits.sort_by(|a, b| a.id.contains('#').cmp(&b.id.contains('#')).then_with(|| b.score.total_cmp(&a.score)).then_with(|| a.id.cmp(&b.id)));
+        hits.sort_by(|a, b| {
+            vocab::whole(&a.id).is_some().cmp(&vocab::whole(&b.id).is_some()).then_with(|| b.score.total_cmp(&a.score)).then_with(|| a.id.cmp(&b.id))
+        });
         hits.truncate(limit);
         hits
     }

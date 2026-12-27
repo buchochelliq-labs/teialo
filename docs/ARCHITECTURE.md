@@ -34,8 +34,8 @@ Record      = Claim + Provenance
 - Schema is itself claims: `onto:type`, `onto:label`, `onto:definition`,
   `onto:alias`, `onto:cardinality`, `onto:range`, `onto:subtype_of`.
 - A type or predicate can name the standard term it is a case of
-  (`maps_to: skos:broader`). Only exports use it: Teialo keeps its own store, with no
-  RDF stack. [VOCABULARY.md](VOCABULARY.md) specifies the export.
+  (`maps_to: skos:broader`). Only exports and the `skos` source use it: Teialo keeps its
+  own store, with no RDF stack. [VOCABULARY.md](VOCABULARY.md) specifies both.
 
 ## Resolution
 
@@ -205,6 +205,7 @@ trait Source { fn info(&self) -> SourceInfo; fn fetch(&self, cursor: Option<&str
 | `git` | Central packs. The commit is pinned in `teialo.lock`; `--locked` refuses unpinned sources. |
 | `pack` | A directory of YAML in the repository (`.ontology/`). Committed files default to `reviewed`. |
 | `wiki` | A markdown wiki: an llm-wiki topic (its compiled `wiki/` articles, not `raw/`), an Obsidian vault or `docs/`. Each article is a `Document` whose claims are about the article itself, so it cannot conflict with or override a team fact. Links and tags that name an entity become `about`, links to other articles `links_to`. Claims carry the source's authority (`inferred` by default). Synced after the other sources, so links match what they hold. Not in the digest. |
+| `skos` | A business glossary in a SKOS file (Turtle or JSON-LD), in the words the packs map with `maps_to`. A term's id is its address, so names that are alike never merge two terms. Nothing the file points to is fetched. Synced after the packs. Behind the `skos` feature, which brings the only RDF parsers; writing SKOS needs none. |
 | `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. Its `role` says whether its facts are the team's, structure or background. |
 
 Kinds are looked up in a registry (`teialo_workspace::kinds`), and a host can

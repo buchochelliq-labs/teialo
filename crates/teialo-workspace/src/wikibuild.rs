@@ -84,7 +84,7 @@ impl Sections<'_> {
 /// the wiki's own pages) and parts (listed on their entity's page) get none.
 fn section_of(behaviours: &Behaviours, view: &EntityView) -> Option<Section> {
     let types = view.entities(vocab::TYPE);
-    if view.id.contains('#')
+    if vocab::whole(&view.id).is_some()
         || view.id.starts_with("wiki:")
         || view.id == wiki::DOCUMENT
         || types.contains(&wiki::DOCUMENT)
@@ -235,7 +235,7 @@ pub fn build(workspace: &Workspace, store: &dyn Store) -> Result<BTreeMap<String
     let mut views = BTreeMap::new();
     let mut columns: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for id in &subjects {
-        if let Some((model, _)) = id.split_once('#') {
+        if let Some(model) = vocab::whole(id) {
             columns.entry(model.to_string()).or_default().push(id.clone());
             continue;
         }

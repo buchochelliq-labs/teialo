@@ -19,6 +19,9 @@ pub struct Page {
     pub next_cursor: Option<String>,
     /// Version of the snapshot this page belongs to (commit, ETag, revision).
     pub version: Option<String>,
+    /// What the person syncing should know, such as what was left out. One
+    /// sentence each.
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]

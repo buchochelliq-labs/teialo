@@ -12,8 +12,13 @@ license.workspace = true
 default = ["sqlite"]
 # Keep a workspace's records in SQLite; without it, a host gives its own store.
 sqlite = ["teialo-store/sqlite"]
+# Read glossaries as SKOS (`kind = "skos"`). Writing them needs no feature.
+skos = ["dep:oxjsonld", "dep:oxrdf", "dep:oxttl"]
 
 [dependencies]
+oxjsonld = { workspace = true, optional = true }
+oxrdf = { workspace = true, optional = true }
+oxttl = { workspace = true, optional = true }
 teialo-core.workspace = true
 teialo-store.workspace = true
 schemars.workspace = true

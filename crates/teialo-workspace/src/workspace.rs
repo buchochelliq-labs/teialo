@@ -121,6 +121,9 @@ pub enum SyncOutcome {
     Synced {
         version: Option<String>,
         records: usize,
+        /// What the source says the person syncing should know.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     /// The previous generation is kept (stale-on-error).
     Failed {
@@ -326,6 +329,8 @@ impl Workspace {
         // sources hold after this sync.
         let (background, mut order): (Vec<&SourceConfig>, Vec<&SourceConfig>) =
             self.config.sources.iter().partition(|s| self.source_role(&s.id) == Some(SourceRole::Background));
+        // What reads the packs' mappings goes after the packs.
+        order.sort_by_key(|s| self.sources.get(&s.id).is_some_and(|c| c.after_vocabulary()));
         order.extend(background);
         for source in order {
             let url = self.configured(&source.id)?.lock_url();
@@ -337,11 +342,11 @@ impl Workspace {
                 continue;
             }
             let outcome = match self.sync_one(store, source, previous, options.locked) {
-                Ok((version, records)) => {
+                Ok((version, records, notes)) => {
                     if let (Some(url), Some(commit)) = (url, &version) {
                         new_lock.sources.push(LockedSource { id: source.id.clone(), url: url.to_string(), commit: commit.clone() });
                     }
-                    SyncOutcome::Synced { version, records }
+                    SyncOutcome::Synced { version, records, notes }
                 }
                 Err(error) => {
                     new_lock.sources.extend(previous.cloned());
@@ -373,7 +378,7 @@ impl Workspace {
         Ok(reports)
     }
 
-    fn sync_one(&self, store: &mut dyn Store, config: &SourceConfig, pin: Option<&LockedSource>, locked: bool) -> Result<(Option<String>, usize)> {
+    fn sync_one(&self, store: &mut dyn Store, config: &SourceConfig, pin: Option<&LockedSource>, locked: bool) -> Result<(Option<String>, usize, Vec<String>)> {
         self.check_trust(config)?;
         let configured = self.configured(&config.id)?;
         if locked && configured.lock_url().is_some() && pin.is_none() {
@@ -382,17 +387,19 @@ impl Workspace {
         let source = configured.open(&SourceContext {
             info: SourceInfo { id: config.id.clone(), kind: config.kind.clone(), layer: config.layer },
             root: &self.root,
+            workspace: self,
             store,
             background: &self.sources_with_role(SourceRole::Background),
             pinned: pin.filter(|_| locked).map(|p| p.commit.clone()),
         })?;
         let retrieved_at = self.now();
-        let mut records = Vec::new();
+        let (mut records, mut notes) = (Vec::new(), Vec::new());
         let mut cursor: Option<String> = None;
         let mut version = None;
         for _ in 0..MAX_PAGES {
             let page = source.fetch(cursor.as_deref())?;
             version = page.version.or(version);
+            notes.extend(page.notes);
             for mut record in page.records {
                 if record.provenance.source_id != config.id || record.provenance.layer != config.layer {
                     return Err(WorkspaceError::Config(format!("source `{}` returned a record attributed to `{}`", config.id, record.provenance.source_id)));
@@ -419,7 +426,7 @@ impl Workspace {
                         record_count: records.len(),
                     };
                     store.replace_source(&state, &records)?;
-                    return Ok((version, records.len()));
+                    return Ok((version, records.len(), notes));
                 }
             }
         }

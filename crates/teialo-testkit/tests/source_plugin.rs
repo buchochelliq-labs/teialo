@@ -98,7 +98,7 @@ impl Source for WarehouseSource {
         let records =
             records.into_iter().map(|claim| Record { claim, provenance: Provenance::new(&self.info.id, self.info.layer, Authority::Observed) }).collect();
         let next_cursor = (page + 1 < columns.len()).then(|| (page + 1).to_string());
-        Ok(Page { records, next_cursor, version: Some("rev-1".into()) })
+        Ok(Page { records, next_cursor, version: Some("rev-1".into()), ..Page::default() })
     }
 }
 

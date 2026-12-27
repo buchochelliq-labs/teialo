@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -9,8 +10,8 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_workspace::graph::{ExportRequest, SearchRequest};
-use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace};
+use teialo_workspace::graph::{ExportRequest, SearchRequest, SkosReport};
+use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace, compact};
 
 #[derive(Parser)]
 #[command(name = "teialo", version, about = "Layered, provenance-preserving ontology for agents")]
@@ -184,6 +185,9 @@ enum ContextStyle {
 enum ExportFormat {
     /// JSON-LD 1.1: one named graph per source, in SKOS, PROV-O and your packs' terms.
     Jsonld,
+    /// Your glossary alone, for glossary and catalog tools: SKOS in Turtle.
+    /// Says what SKOS has no way to say.
+    Skos,
 }
 
 #[derive(Subcommand)]
@@ -454,15 +458,52 @@ fn review(graph: Graph, by: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// What a SKOS export could not say, one line each.
+fn lost(report: &SkosReport) {
+    let facts = |n: usize| format!("{n} fact{}", if n == 1 { "" } else { "s" });
+    for c in &report.conflicts {
+        let said = c.written.as_ref().map_or("neither side is written".to_string(), |w| format!("`{w}` is written"));
+        let others: Vec<String> = c.left_out.iter().map(|v| format!("`{v}`")).collect();
+        ui::warning(&format!("sources disagree on {} of {}: {said}, without {}.", compact::predicate(&c.predicate), c.id, others.join(" or ")));
+    }
+    if !report.own_words.is_empty() {
+        let words: Vec<String> = report.own_words.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
+        ui::warning(&format!("SKOS has no word for {}: written in your own, which other tools may pass over.", words.join(", ")));
+    }
+    if report.plainer > 0 {
+        ui::warning(&format!("wrote {} without their dates or details, which SKOS has no place for.", facts(report.plainer)));
+    }
+    if report.not_now > 0 {
+        ui::warning(&format!("left out {} that have ended or not begun.", facts(report.not_now)));
+    }
+    if report.proposals > 0 {
+        ui::warning(&format!("left out {} nobody has accepted yet.", facts(report.proposals)));
+    }
+}
+
 /// `teialo export`: the file, then what is in it and what is not.
-fn export(graph: &Graph, only: Vec<String>, out: Option<PathBuf>) -> Result<()> {
+fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<PathBuf>) -> Result<()> {
     let request = ExportRequest { sources: (!only.is_empty()).then_some(only), base: None };
     // Whole before it is written: a request that fails leaves the old file.
     let mut text = Vec::new();
-    let report = graph.export_jsonld(&request, &mut text)?;
     let facts = |n: usize| format!("{n} fact{}", if n == 1 { "" } else { "s" });
-    if report.withheld > 0 {
-        ui::warning(&format!("left out {}: `onto:scope` limits who may read them.", facts(report.withheld)));
+    let (withheld, total, table): (usize, usize, (_, BTreeMap<String, usize>)) = match format {
+        ExportFormat::Jsonld => {
+            let report = graph.export_jsonld(&request, &mut text)?;
+            (report.withheld, report.sources.values().sum(), (ui::exported(&report.sources), report.sources))
+        }
+        ExportFormat::Skos => {
+            let report = graph.export_skos(&request, &mut text)?;
+            if report.terms == 0 {
+                bail!("there are no terms to export: no type that maps to `skos:Concept` has any (the catalog-glossary and data-modelling packs map theirs)");
+            }
+            lost(&report);
+            let glossary = BTreeMap::from([("terms".to_string(), report.terms), ("glossaries".to_string(), report.glossaries)]);
+            (report.withheld, report.facts, (ui::counted(&glossary), glossary))
+        }
+    };
+    if withheld > 0 {
+        ui::warning(&format!("left out {}: `onto:scope` limits who may read them.", facts(withheld)));
     }
     let Some(path) = out else {
         use std::io::Write;
@@ -471,11 +512,16 @@ fn export(graph: &Graph, only: Vec<String>, out: Option<PathBuf>) -> Result<()> 
     };
     std::fs::write(&path, &text).with_context(|| format!("writing {}", path.display()))?;
     match ui::stdout() {
-        Some(console) => console.print(&ui::exported(&report.sources)),
-        None => report.sources.iter().for_each(|(id, n)| println!("exported {id:<16} {n:>6}")),
+        Some(console) => console.print(&table.0),
+        None => table.1.iter().for_each(|(id, n)| println!("exported {id:<16} {n:>6}")),
     }
-    done(&format!("Wrote {} to {}.", facts(report.sources.values().sum()), path.display()));
-    note("It holds what was synced with your own access, and reviewers' names: share it only with people who may see both.");
+    done(&format!("Wrote {} to {}.", facts(total), path.display()));
+    note(match format {
+        ExportFormat::Jsonld => "It holds what was synced with your own access, and reviewers' names: share it only with people who may see both.",
+        ExportFormat::Skos => {
+            "It holds what was synced with your own access: share it only with people who may see that. SKOS cannot say who stated a fact or how sure they are; `--format jsonld` keeps that."
+        }
+    });
     if graph.workspace().config.export.base.is_none() {
         note("Its names mean nothing outside this workspace. To publish it, set `base` under [export] in teialo.toml to an address your team controls.");
     }
@@ -511,13 +557,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let reports = graph.sync(&SyncOptions { locked, only: (!only.is_empty()).then_some(only) })?;
             let mut failed = false;
             let console = ui::stdout();
-            let mut synced = Vec::new();
+            let (mut synced, mut told) = (Vec::new(), Vec::new());
             for report in reports {
                 match report.outcome {
-                    SyncOutcome::Synced { version, records } if console.is_some() => {
+                    SyncOutcome::Synced { version, records, notes } if console.is_some() => {
+                        told.extend(notes.into_iter().map(|n| format!("{}: {n}", report.source_id)));
                         synced.push((report.source_id, records, version.unwrap_or_default()));
                     }
-                    SyncOutcome::Synced { version, records } => {
+                    SyncOutcome::Synced { version, records, notes } => {
+                        told.extend(notes.into_iter().map(|n| format!("{}: {n}", report.source_id)));
                         println!("synced  {:<16} {records:>6} records  {}", report.source_id, version.unwrap_or_default())
                     }
                     SyncOutcome::Failed { error, .. } => {
@@ -529,6 +577,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             if let Some(console) = console.filter(|_| !synced.is_empty()) {
                 console.print(&ui::synced(&synced));
             }
+            told.iter().for_each(|text| ui::warning(text));
             // Sources that failed keep their previous generation, so the
             // digest still reflects the best facts available.
             if let Some(path) = &workspace.config.context.path {
@@ -685,7 +734,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Command::Export { format: ExportFormat::Jsonld, only, out } => export(&graph, only, out)?,
+        Command::Export { format, only, out } => export(&graph, format, only, out)?,
         Command::Init { .. } | Command::App { .. } | Command::Mcp => unreachable!("handled above"),
     }
     Ok(ExitCode::SUCCESS)

@@ -167,6 +167,7 @@ and a page says how many facts its layout leaves out.
 ```sh
 teialo export --out ontology.jsonld                # everything you have synced
 teialo export --out concepts.jsonld --source repo  # one source
+teialo export --format skos --out glossary.ttl     # your glossary, for other glossary tools
 ```
 
 This writes [JSON-LD](https://www.w3.org/TR/json-ld11/), which RDF tools read
@@ -254,6 +255,42 @@ teialo add "table:orders#net" "stands for" "Net revenue" --kind column
   asset, so there is one list of each.
 - **A term that teams count differently** works as below, with nothing more to set up.
 - `teialo export` writes them as SKOS and DCAT: see [VOCABULARY.md](VOCABULARY.md).
+
+### Glossaries from other tools, and back
+
+[SKOS](https://www.w3.org/TR/skos-reference/) is the W3C standard for glossaries. To
+read one, export it from the other tool as Turtle (`.ttl`, `.nt`) or JSON-LD
+(`.jsonld`, `.json`), and add it to `teialo.toml`:
+
+```toml
+[[source]]
+id = "finance"
+layer = "central"
+kind = "skos"
+path = "glossaries/finance.ttl"
+# language = "en"                          # which one to read, if there are several
+# map = { "skos:Concept" = "BusinessConcept" }   # if your packs have several words for one
+```
+
+`teialo sync` then reads its terms in your packs' words: a `skos:broader` is your
+"broader term". The catalog-glossary pack has a word for all the common ones.
+
+- **A term keeps its address as its id.** Another team's Revenue is never taken for
+  yours because the names are alike.
+- **Nothing is dropped unsaid.** What your packs have no word for keeps its own address
+  as its name. Sync lists that, and what it left out, such as other languages:
+  Teialo holds one for now.
+- **Nothing in the file is fetched**, and a damaged file keeps the last good facts.
+
+`teialo export --format skos` writes your terms and glossaries as Turtle, as they are
+answered now. SKOS has no place for some of what Teialo knows, so the command
+says what those are: who said a fact and how sure they are, disagreements, dates and
+proposals. Your own fields, such as the owner, are written in your own words,
+which other tools may pass over. The JSON-LD export keeps everything.
+
+Set `base` under `[export]` first, ending in `/`: some tools ignore what
+follows a `#` in an address, and would take all your terms for one. With the
+same base, a glossary you edit in another tool comes back under your own ids.
 
 ## Words teams count differently
 

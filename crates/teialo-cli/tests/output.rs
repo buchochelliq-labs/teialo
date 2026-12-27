@@ -42,6 +42,24 @@ fn piped_output_is_plain_and_show_is_json() {
 }
 
 #[test]
+fn a_skos_glossary_comes_in_and_goes_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let glossary = "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n<https://a.example.com/churn> a skos:Concept ; skos:prefLabel \"Churn\"@en, \"Abwanderung\"@de .\n";
+    std::fs::write(root.join("in.ttl"), glossary).unwrap();
+    std::fs::write(root.join("teialo.toml"), "[[source]]\nid = \"other\"\nlayer = \"central\"\nkind = \"skos\"\npath = \"in.ttl\"\n").unwrap();
+    let synced = teialo(root, &["sync"]);
+    let told = String::from_utf8(synced.stderr).unwrap();
+    assert!(synced.status.success() && told.contains("warning: other: left out 1 text in other languages (de 1)"), "{told}");
+    let out = teialo(root, &["export", "--format", "skos"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.ends_with("<https://a.example.com/churn>\n    a skos:Concept ;\n    skos:prefLabel \"Churn\" .\n"), "{text}");
+    let written = teialo(root, &["export", "--format", "skos", "--out", root.join("out.ttl").to_str().unwrap()]);
+    let said = String::from_utf8(written.stdout).unwrap();
+    assert!(said.contains("exported terms                 1\n") && root.join("out.ttl").is_file(), "{said}");
+}
+
+#[test]
 fn errors_are_plain_and_review_needs_a_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

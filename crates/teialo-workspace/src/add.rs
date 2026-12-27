@@ -161,7 +161,7 @@ impl Names {
         }
         for r in &records {
             let (id, predicate) = (&r.claim.subject, r.claim.predicate.as_str());
-            let name = r.claim.object.as_text().filter(|_| predicate == vocab::LABEL || predicate == vocab::ALIAS);
+            let name = r.claim.object.as_text().filter(|_| [vocab::LABEL, vocab::ALIAS, vocab::HIDDEN_ALIAS].contains(&predicate));
             if declared_types.contains(id) || declared_predicates.contains(id) {
                 let known = if declared_types.contains(id) { &mut names.types } else { &mut names.predicates };
                 known.insert(key(id), id.clone());

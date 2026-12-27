@@ -21,7 +21,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value as Json_, json};
-use teialo_core::{ConflictStatus, Object, Provenance, Value, vocab};
+use teialo_core::{ConflictStatus, EntityView, Object, Provenance, Value, vocab};
 use teialo_store::Store;
 use teialo_workspace::behaviours::{Behaviours, Place, is_schema_entry};
 use teialo_workspace::graph::{GraphError, NewFact, SearchRequest, instruction_like};
@@ -154,6 +154,13 @@ fn plain(predicate: &str) -> String {
     compact::predicate(predicate).replace('_', " ")
 }
 
+/// A thing's or a predicate's name. A thing without one that is an address, as
+/// in a link to another glossary, goes by the whole of it.
+fn called(view: &EntityView) -> String {
+    let whole = view.id.contains("://") && !is_schema_entry(view);
+    view.text(vocab::LABEL).map(str::to_string).unwrap_or_else(|| if whole { view.id.clone() } else { plain(&view.id) })
+}
+
 /// Everything there is to look up, and the names to look it up by.
 async fn home(State(app): Shared) -> Response {
     answer(app, |app| {
@@ -183,7 +190,7 @@ async fn home(State(app): Shared) -> Response {
                 let said = view.properties.iter().map(|p| p.predicate.clone()).filter(|p| !p.starts_with("onto:"));
                 predicates.extend(said.clone());
                 // A part, such as a column, is on the page of what it is part of.
-                if id.contains('#') {
+                if vocab::whole(&id).is_some() {
                     continue;
                 }
                 for kind in if types.is_empty() { vec![""] } else { types.clone() } {
@@ -251,7 +258,7 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
             let label = |id: &str| -> Result<String, GraphError> {
                 let records = store.records_about(id)?;
                 let view = ws.resolver(Some(ws.now())).resolve_entity(id, &records, &Default::default());
-                Ok(view.text(vocab::LABEL).map(str::to_string).unwrap_or_else(|| plain(id)))
+                Ok(called(&view))
             };
             let own = ws.proposal_target().ok().map(|(source, _)| source.id.clone());
             let removable = |sources: &[Provenance]| {
@@ -401,7 +408,7 @@ async fn choose_meaning(State(app): Shared, Json(chosen): Json<Chosen>) -> Respo
 /// What `id` is called.
 fn label(ws: &Workspace, store: &dyn Store, id: &str) -> Result<String, GraphError> {
     let view = ws.resolver(None).resolve_entity(id, &store.records_about(id)?, &Default::default());
-    Ok(view.text(vocab::LABEL).map(str::to_string).unwrap_or_else(|| plain(id)))
+    Ok(called(&view))
 }
 
 async fn proposals(State(app): Shared) -> Response {

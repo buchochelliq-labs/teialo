@@ -112,12 +112,15 @@ The documentation of `teialo_workspace::kinds` has a complete small example, and
 [`source_plugin.rs`](../crates/teialo-testkit/tests/source_plugin.rs) a larger one,
 shaped like the OpenDataSuite source. Both are tested.
 
+A `Page` can carry `notes`: what the person syncing should know, such as what was left out.
+
 `ConfiguredSource` also has optional methods for what Teialo needs to know:
 
 | Method | Default | Override it when |
 |---|---|---|
 | `role()` | `Team` | The facts are not the team's own: `Structure` for what another tool serves in full, `Background` for prose about the facts. |
 | `command()` | none | The source runs a program named in its settings. Return the whole command; `open` is then called only once it is trusted. **Teialo cannot see a program you run without saying so.** |
+| `after_vocabulary()` | `false` | It reads what the packs say of types and predicates, such as `maps_to`, and so has to be synced after them. |
 | `lock_url()` | none | Its version can be pinned in `teialo.lock`. With `--locked`, `open` gets the pinned version. |
 | `pack_dir()` | none | It is a pack directory that accepted proposals can be written to. |
 

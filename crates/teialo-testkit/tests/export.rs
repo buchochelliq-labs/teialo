@@ -308,7 +308,7 @@ fn awkward_facts_survive() {
             self.0.clone()
         }
         fn fetch(&self, _: Option<&str>) -> Result<teialo_core::Page, teialo_core::SourceError> {
-            Ok(teialo_core::Page { records: self.1.clone(), next_cursor: None, version: None })
+            Ok(teialo_core::Page { records: self.1.clone(), ..Default::default() })
         }
     }
     let provenance = Provenance {

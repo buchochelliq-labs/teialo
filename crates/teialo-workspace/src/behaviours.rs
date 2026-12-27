@@ -293,7 +293,7 @@ impl Behaviours {
             .iter()
             .enumerate()
             .filter(|(_, s)| !(pages && s.parts))
-            .filter(|(_, s)| s.has(types) || (s.parts && id.contains('#')) || s.ids.iter().any(|prefix| id.starts_with(prefix.as_str())))
+            .filter(|(_, s)| s.has(types) || (s.parts && vocab::whole(id).is_some()) || s.ids.iter().any(|prefix| id.starts_with(prefix.as_str())))
             .min_by_key(|(_, s)| s.precedence())
             .map_or(Place::Other, |(at, _)| Place::Section(at))
     }

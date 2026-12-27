@@ -2,8 +2,8 @@
 //!
 //! A [`SourceKind`] turns a `[[source]]` table into a [`ConfiguredSource`],
 //! which opens a [`Source`] at every sync. [`SourceKinds`] holds the kinds a
-//! workspace knows: `pack`, `git`, `wiki` and `command` by default, and any a
-//! host registers. `docs/PLUGINS.md` is the guide for authors.
+//! workspace knows: `pack`, `git`, `wiki` and `command` by default, `skos` with
+//! the feature of that name, and any a host registers. `docs/PLUGINS.md` is the guide for authors.
 //!
 //! Sync, not the kind, keeps these guarantees for every source:
 //!
@@ -95,7 +95,7 @@ use crate::command::CommandSource;
 use crate::git::GitSource;
 use crate::pack::PackSource;
 use crate::wiki::{LinkIndex, WikiSource};
-use crate::workspace::{Result, STATE_DIR, WorkspaceError};
+use crate::workspace::{Result, STATE_DIR, Workspace, WorkspaceError};
 
 /// A kind of source, named by `kind` in a `[[source]]` table.
 pub trait SourceKind: Send + Sync {
@@ -153,6 +153,13 @@ pub trait ConfiguredSource: Send + Sync {
         None
     }
 
+    /// Whether it reads what the packs say of types and predicates, such as
+    /// [`teialo_core::vocab::MAPS_TO`], and so is synced after the other team
+    /// and structure sources.
+    fn after_vocabulary(&self) -> bool {
+        false
+    }
+
     /// The pack directory accepted proposals can be written to, relative to the
     /// workspace root.
     fn pack_dir(&self) -> Option<&str> {
@@ -166,6 +173,8 @@ pub struct SourceContext<'a> {
     pub info: SourceInfo,
     /// The workspace root.
     pub root: &'a Path,
+    /// The workspace being synced, for its settings.
+    pub workspace: &'a Workspace,
     /// What the sources synced so far hold.
     pub store: &'a dyn Store,
     /// Ids of the [`SourceRole::Background`] sources.
@@ -209,6 +218,8 @@ impl Default for SourceKinds {
         for kind in BUILT_IN {
             kinds.kinds.insert(kind.name.into(), Arc::new(kind));
         }
+        #[cfg(feature = "skos")]
+        kinds.register(crate::skos::read::SkosKind).expect("no other kind has its name");
         kinds
     }
 }
@@ -234,6 +245,9 @@ impl SourceKinds {
     pub fn get(&self, name: &str) -> Result<&dyn SourceKind> {
         self.kinds.get(name).map(|k| &**k).ok_or_else(|| {
             let known: Vec<&str> = self.kinds.keys().map(String::as_str).collect();
+            if name == "skos" && !cfg!(feature = "skos") {
+                return WorkspaceError::Config("this program was built without the `skos` feature, so it has no source kind `skos`".into());
+            }
             WorkspaceError::Config(format!(
                 "unknown source kind `{name}` (known: {}); for sources from elsewhere see https://github.com/buchochelliq-labs/teialo/blob/main/docs/PLUGINS.md",
                 known.join(", ")
@@ -418,7 +432,7 @@ mod tests {
         let mut kinds = SourceKinds::default();
         assert!(kinds.register(BUILT_IN[0]).unwrap_err().to_string().contains("already registered"));
         let error = kinds.get("sharepoint").err().unwrap().to_string();
-        assert!(error.contains("`sharepoint` (known: command, git, pack, wiki)"), "{error}");
+        assert!(error.contains("`sharepoint` (known: command, git, pack, "), "{error}");
         assert!(SourceKinds::empty().get("pack").is_err());
     }
 }

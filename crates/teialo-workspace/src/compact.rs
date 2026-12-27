@@ -34,9 +34,16 @@ pub fn has_structure_source(workspace: &Workspace) -> bool {
     !workspace.sources_with_role(SourceRole::Structure).is_empty()
 }
 
-/// A predicate as people read it: reserved `onto:` predicates without the prefix.
+/// A predicate as people read it: reserved `onto:` predicates without the
+/// prefix, and one from another vocabulary by the last part of its address.
 pub fn predicate(name: &str) -> &str {
-    name.strip_prefix("onto:").unwrap_or(name)
+    address_name(name).unwrap_or_else(|| name.strip_prefix("onto:").unwrap_or(name))
+}
+
+/// `scopeNote` for `http://www.w3.org/2004/02/skos/core#scopeNote`.
+pub(crate) fn address_name(id: &str) -> Option<&str> {
+    let rest = id.strip_prefix("https://").or_else(|| id.strip_prefix("http://"))?;
+    rest.trim_end_matches(['/', '#']).rsplit(['/', '#']).next().filter(|name| !name.is_empty())
 }
 
 pub fn object(object: &Object) -> String {
