@@ -21,6 +21,7 @@ use teialo_core::canonical::Instant;
 use teialo_core::{Authority, Claim, Object, Record, vocab};
 use teialo_store::{SourceState, Store};
 
+use crate::rdf::{is_iri, nested};
 use crate::workspace::{Result, Workspace, WorkspaceError};
 
 /// Teialo's own terms: `onto:authority` is `<NS>authority`, which is where the
@@ -36,11 +37,13 @@ pub const DEFAULT_BASE: &str = "urn:x-teialo:";
 pub const STANDARDS: &[(&str, &str)] = &[
     ("dcat", "http://www.w3.org/ns/dcat#"),
     ("dcterms", "http://purl.org/dc/terms/"),
+    ("foaf", "http://xmlns.com/foaf/0.1/"),
     ("org", "http://www.w3.org/ns/org#"),
     ("prov", "http://www.w3.org/ns/prov#"),
     ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
     ("schema", "https://schema.org/"),
     ("skos", "http://www.w3.org/2004/02/skos/core#"),
+    ("vcard", "http://www.w3.org/2006/vcard/ns#"),
 ];
 
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -124,7 +127,7 @@ pub(crate) fn expand(term: &str) -> String {
 }
 
 /// Characters an IRI can have after its host, with whole `%` escapes.
-fn is_path(rest: &str) -> bool {
+pub(crate) fn is_path(rest: &str) -> bool {
     let bytes = rest.as_bytes();
     rest.matches('#').count() <= 1
         && rest.chars().all(|c| c.is_alphanumeric() || "-._~:/?#@!$&'()*+,;=%".contains(c))
@@ -140,7 +143,7 @@ pub(crate) fn is_web_address(text: &str) -> bool {
 }
 
 /// Two ids never get the same text, and it can be read back.
-fn encode(id: &str) -> String {
+pub(crate) fn encode(id: &str) -> String {
     let mut out = String::with_capacity(id.len());
     for byte in id.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~:".contains(&byte) {
@@ -160,6 +163,9 @@ pub(crate) struct Mappings {
     /// Predicates whose value is a literal.
     pub literal: BTreeSet<String>,
     pub types: BTreeSet<String>,
+    /// Predicate → the type of what it leads to.
+    #[cfg(feature = "rdf")]
+    pub ranges: BTreeMap<String, String>,
 }
 
 impl Mappings {
@@ -172,8 +178,11 @@ impl Mappings {
             let text = |predicate: &str| view.property(predicate).and_then(|p| p.values.first()).and_then(|v| v.object.as_text());
             // A source that is not a pack can state anything.
             let Some(term) = text(vocab::MAPS_TO).filter(|term| check_term(term).is_ok()) else { continue };
-            if text(vocab::RANGE) == Some("literal") {
-                out.literal.insert(id.clone());
+            match text(vocab::RANGE) {
+                Some("literal") => _ = out.literal.insert(id.clone()),
+                #[cfg(feature = "rdf")]
+                Some(range) => _ = out.ranges.insert(id.clone(), range.to_string()),
+                _ => {}
             }
             if view.entities(vocab::TYPE).contains(&vocab::TYPE_TYPE) {
                 out.types.insert(id.clone());
@@ -279,6 +288,9 @@ impl Writer {
                 let own = json!(self.iri(id));
                 return std::iter::once(own).chain(term.map(|t| json!(t))).map(|t| ("@type".to_string(), t)).collect();
             }
+            // Not for a word that says in one text what the standard says of a
+            // thing in between: it is no kind of the standard's property.
+            (vocab::MAPS_TO, _) if self.mappings.literal.contains(&claim.subject) && text.is_some_and(|term| nested(&expand(term)).is_some()) => return vec![],
             (vocab::MAPS_TO, _) if text.is_some_and(|term| check_term(term).is_ok()) => {
                 let is_type = self.mappings.types.contains(&claim.subject);
                 return vec![(if is_type { "rdfs:subClassOf" } else { "rdfs:subPropertyOf" }.to_string(), json!({ "@id": text }))];
@@ -288,6 +300,17 @@ impl Writer {
             (vocab::HIDDEN_ALIAS, _) if text.is_some() => Some("skos:hiddenLabel"),
             (vocab::DEFINITION, _) if text.is_some() => Some("skos:definition"),
             (vocab::SUBTYPE_OF, Object::Entity(_)) => Some("rdfs:subClassOf"),
+            _ if text.is_some()
+                && let Some(term) = self.mappings.terms.get(predicate)
+                && let Some(nested) = nested(&expand(term)) =>
+            {
+                let text = text.expect("checked above");
+                if nested.address && !is_iri(text) {
+                    return vec![(self.iri(predicate), self.object(object))];
+                }
+                let value = if nested.address { json!({ "@id": text }) } else { json!(text) };
+                return vec![(nested.property.to_string(), json!({ "@type": nested.class, nested.values[0]: value }))];
+            }
             // A term for a link says nothing true of a text, nor the other way.
             _ => self.mappings.terms.get(predicate).filter(|_| self.mappings.literal.contains(predicate) == object.entity().is_none()).map(String::as_str),
         };
@@ -332,7 +355,19 @@ fn json_literal(value: &Value) -> Value {
 
 /// A date as its source wrote it, typed if it is written as XML Schema does.
 fn moment(text: &str) -> Value {
-    let datatype = match text.split_once('T') {
+    let datatype = date_type(text).filter(|datatype| ["xsd:date", "xsd:dateTime"].contains(datatype));
+    datatype.map_or_else(|| json!(text), |datatype| json!({ "@value": text, "@type": datatype }))
+}
+
+/// The XML Schema type of a date that is written as one.
+pub(crate) fn date_type(text: &str) -> Option<&'static str> {
+    let digits = |part: &str, n: usize| part.len() == n && part.chars().all(|c| c.is_ascii_digit());
+    match text.split_once('-') {
+        None if digits(text, 4) => return Some("xsd:gYear"),
+        Some((year, month)) if digits(year, 4) && digits(month, 2) => return Some("xsd:gYearMonth"),
+        _ => {}
+    }
+    match text.split_once('T') {
         _ if Instant::parse(text).is_none() => None,
         None => (text.len() == 10).then_some("xsd:date"),
         Some((date, clock)) => {
@@ -341,8 +376,7 @@ fn moment(text: &str) -> Value {
             let whole = date.len() == 10 && time.matches(':').count() == 2;
             (whole && (zone.is_empty() || zone == "Z" || offset)).then_some("xsd:dateTime")
         }
-    };
-    datatype.map_or_else(|| json!(text), |datatype| json!({ "@value": text, "@type": datatype }))
+    }
 }
 
 /// The base an export's names are under.

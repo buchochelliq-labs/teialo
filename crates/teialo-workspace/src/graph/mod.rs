@@ -62,6 +62,7 @@ pub use crate::add::{NewFact, Plan, PlannedFact, Problem};
 use crate::behaviours::Behaviours;
 pub use crate::compact::instruction_like;
 use crate::config::ResolutionConfig;
+pub use crate::dcat::DcatReport;
 use crate::digest::DigestOptions;
 pub use crate::evidence::{Basis, Cited, CodeState, Evidence, Excerpt};
 pub use crate::export::{ExportReport, ExportRequest};
@@ -775,7 +776,15 @@ impl Graph {
     /// limits. The report says what SKOS has no way to say.
     pub fn export_skos(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<SkosReport> {
         let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
-        Ok(SkosReport { withheld, ..crate::skos::write::turtle(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
+        Ok(SkosReport { withheld, ..crate::rdf::write::skos(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
+    }
+
+    /// Write the team's catalogs and datasets to `out` as DCAT 3, in Turtle:
+    /// see [`crate::dcat`]. What the graph answers now, with nothing
+    /// `onto:scope` limits. The report says what DCAT has no way to say.
+    pub fn export_dcat(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<DcatReport> {
+        let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
+        Ok(DcatReport { withheld, ..crate::rdf::write::dcat(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
     }
 
     /// What publishing `source` to the other teams would share, as last synced:

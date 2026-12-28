@@ -46,7 +46,7 @@ predicates:
 `skos:broader`, and the mapping itself as `rdfs:subPropertyOf` (for a type,
 `rdfs:subClassOf`). So map only to a term that is true of every use: each
 `refines` is a `skos:broader`. The value is a term with one of the prefixes
-`dcat`, `dcterms`, `org`, `prov`, `rdfs`, `schema` or `skos`, or a whole
+`dcat`, `dcterms`, `foaf`, `org`, `prov`, `rdfs`, `schema`, `skos` or `vcard`, or a whole
 `https://` address. A predicate whose `range` is `literal` uses its term for texts
 and numbers only, and any other for links only. What no pack maps keeps the
 team's own name.
@@ -56,8 +56,25 @@ The packs in this repository map:
 | Pack | Mapped to |
 |---|---|
 | data-modelling | `BusinessConcept` → `skos:Concept`, `DataAsset` → `dcat:Dataset`, `refines` → `skos:broader`, `relates_to` → `skos:related`, `derived_from` → `prov:wasDerivedFrom` |
-| catalog-glossary | As data-modelling, and `Glossary` → `skos:ConceptScheme`, `in_glossary` → `skos:inScheme`, `Catalog` → `dcat:Catalog`, `Dataset` → `dcat:Dataset`, `theme` → `dcat:theme`, `in_catalog` and `in_dataset` → `dcterms:isPartOf`, `replaced_by` → `dcterms:isReplacedBy`, `top_term_of` → `skos:topConceptOf`, `scope_note` → `skos:scopeNote`, `example` → `skos:example`, `code` → `skos:notation`, `same_as` → `skos:exactMatch`, `close_to` → `skos:closeMatch`, `broader_elsewhere`, `narrower_elsewhere` and `related_elsewhere` → `skos:broadMatch`, `skos:narrowMatch` and `skos:relatedMatch` |
+| catalog-glossary | As data-modelling, and `Glossary` → `skos:ConceptScheme`, `in_glossary` → `skos:inScheme`, `Catalog` → `dcat:Catalog`, `Dataset` → `dcat:Dataset`, `theme` → `dcat:theme`, `keyword` → `dcat:keyword`, `publisher` → `dcterms:publisher`, `available_at` → `dcat:distribution`, `in_catalog` → `dcat:inCatalog`, `in_dataset` → `dcterms:isPartOf`, `replaced_by` → `dcterms:isReplacedBy`, `top_term_of` → `skos:topConceptOf`, `scope_note` → `skos:scopeNote`, `example` → `skos:example`, `code` → `skos:notation`, `same_as` → `skos:exactMatch`, `close_to` → `skos:closeMatch`, `broader_elsewhere`, `narrower_elsewhere` and `related_elsewhere` → `skos:broadMatch`, `skos:narrowMatch` and `skos:relatedMatch` |
 | software-architecture | `Term` → `skos:Concept`, `depends_on` → `dcterms:requires`, `supersedes` → `dcterms:replaces` |
+
+### A text where the standard has a thing
+
+Some standard properties lead to a thing of its own where a team has one text: the
+address of the data, or the name of a team. A predicate that maps to one of these can
+have that text as its value, and exports write the thing around it:
+
+| Maps to | The text goes to | On a new |
+|---|---|---|
+| `dcat:distribution` | `dcat:accessURL` | `dcat:Distribution` |
+| `dcterms:publisher`, `dcterms:creator`, `dcterms:contributor` | `foaf:name` | `foaf:Agent` |
+| `dcat:contactPoint` | `vcard:fn` | `vcard:Kind` |
+
+In SKOS and DCAT exports, the fact's qualifiers with a standard's name, such as
+`dcat:mediaType`, go on it too. The qualifier `id` is its address and `type` its class,
+if it came in with them. A predicate whose `range` is `literal` is then not a kind of the
+standard's property, so the mapping itself is only in the statements.
 
 ## Names
 
@@ -83,7 +100,7 @@ your workspace: two teams' exports would seem to talk about the same things.
   same thing. Teialo never reads it. It opens a page built from this one, and
   `https://teialo.buchochelliq-labs.com/ns.ttl` has the terms as Turtle.
 - `<base>source/`, `<base>claim/` and `<base>agent/` hold sources, statements
-  and people. No id can be there, as its `/` is encoded. A statement is
+  and people, and `<base>export/` what a DCAT export adds. No id can be there, as its `/` is encoded. A statement is
   named by its [claim id](CLAIM-IDS.md), so sources that agree use one name,
   each in its own graph.
 
@@ -108,9 +125,47 @@ Without a `skos:prefLabel`, `rdfs:label` or `dcterms:title` gives the name, and
 without a `skos:definition`, `dcterms:description`. A second definition is kept as
 `skos:definition`, since a source has one definition in Teialo. An address under the workspace's
 base is one of its own ids; any other is the id itself. An `xsd:date` is read
-as text. Not read, and counted in what sync says: blank nodes, texts in other
+as text.
+
+If your packs have several words for a term, the one with the standard's own name is
+used, as `Dataset` is for `dcat:Dataset`; otherwise the term keeps its address until you
+choose with `map`. A word is not used for a link to another type of thing than its
+`range`: a glossary that is `dcterms:isPartOf` another is not `in_dataset`.
+
+A blank node is read as [one text](#a-text-where-the-standard-has-a-thing) where
+there is one. Not read, and counted in what sync says: other blank nodes, texts in other
 languages, addresses that are neither web addresses nor URNs, and this page's
 terms, which a glossary cannot set.
+
+## DCAT alone
+
+`teialo export --format dcat` writes [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) in
+Turtle, by the same rules as SKOS above: what is answered now, and neither side of an
+open disagreement. It has:
+
+- The entities whose type maps to a DCAT class, and the things with an address of their
+  own that they link to. Names and definitions are `dcterms:title` and
+  `dcterms:description`.
+- The terms they link to, as SKOS. Other terms are left out: export those as SKOS.
+- `<base>export/catalog`, a `dcat:Catalog` for the export itself, named after your
+  `[team]`. It lists every catalog that no other lists, with `dcat:catalog`, and
+  every dataset that is in none and part of none. Each catalog keeps its own list.
+- `<base>export/record/…`, a `dcat:CatalogRecord` for each entry and each source that
+  describes it: `prov:wasDerivedFrom` the source, and `dcterms:modified` when that
+  was last read, which is `prov:generatedAtTime` on the source.
+
+`dcat:inCatalog` is turned round to `dcat:catalog`, `dcat:service`, `dcat:dataset` or
+`dcat:resource` on the catalog, as DCAT asks. Where two of your types map to one
+class, such as a table and a dataset, a thing also has your own type, so that it can be read back.
+Links in your own words to something that is not in the file, such as a column, are left
+out and counted.
+
+A `dcat` source reads it as a `skos` source reads SKOS, and turns the same links round:
+`dcat:dataset` and the like, `dcat:isDistributionOf`, `dcat:seriesMember` and
+`dcterms:hasPart`. A distribution with an address, `dcat:accessURL` or else
+`dcat:downloadURL`, becomes the text of `available_at` on its dataset, and the rest of it
+qualifiers. What an export added under `<base>export/` and `<base>source/` is
+passed over when the same workspace reads it.
 
 ## Links as SSSOM
 

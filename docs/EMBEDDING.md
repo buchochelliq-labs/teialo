@@ -15,8 +15,8 @@ From Python, the same graph is the `teialo` package
 
 Without default features the crate is the library alone. It has no
 command-line parsing, terminal drawing, async runtime, MCP or SQLite, and no C
-code. Add the `sqlite` feature to keep records in a SQLite file, and `skos` to
-read glossaries (`kind = "skos"`).
+code. Add the `sqlite` feature to keep records in a SQLite file, and `skos`
+or `dcat` to read glossaries or data catalogs (`kind = "skos"`, `kind = "dcat"`).
 
 ## A graph from your own sources
 
@@ -85,6 +85,7 @@ are these methods, so an agent and your program get the same answer.
 | `gather_feedback`, `impact`, `facts_to_judge`, `judge` | [What teams say of each other's facts](USAGE.md#saying-what-you-make-of-another-teams-facts): reading it, and checking, challenging or keeping a fact |
 | `count_usage`, `rate`, `waiting_feedback`, `send_feedback` | Counting the borrowed facts in an answer (its `borrowed`), rating them, and sharing the totals |
 | `export_skos` | The glossary alone, as [SKOS](VOCABULARY.md#skos-alone), and what SKOS has no way to say |
+| `export_dcat` | The data catalogs and datasets, as [DCAT](VOCABULARY.md#dcat-alone), and what DCAT has no way to say |
 | `links`, `linked`, `suggest_links` | [Links between terms of different glossaries](USAGE.md#linking-terms-of-different-glossaries): all of them, those of one term, and proposing some by name |
 | `accept_as` | Accepting a proposal with all that the person decided: for a link, its kind and the terms they were shown |
 | `export_sssom` | The links, as [SSSOM](VOCABULARY.md#links-as-sssom) |

@@ -23,11 +23,13 @@ default = ["cli"]
 # The `teialo` command and the MCP server. Without it the crate is the library
 # alone, for a program that has Teialo inside it: no command-line parsing,
 # terminal drawing, async runtime or MCP.
-cli = ["skos", "sqlite", "dep:anyhow", "dep:axum", "dep:clap", "dep:csv", "dep:getrandom", "dep:intuituive", "dep:rich", "dep:serde", "dep:serde_json", "dep:teialo-mcp", "dep:tokio", "dep:toml"]
+cli = ["dcat", "skos", "sqlite", "dep:anyhow", "dep:axum", "dep:clap", "dep:csv", "dep:getrandom", "dep:intuituive", "dep:rich", "dep:serde", "dep:serde_json", "dep:teialo-mcp", "dep:tokio", "dep:toml"]
 # Keep records in SQLite; without it they are in memory, or in the host's store.
 sqlite = ["teialo-store/sqlite", "teialo-workspace/sqlite"]
 # Read glossaries as SKOS (`kind = "skos"`). Writing them needs no feature.
 skos = ["teialo-workspace/skos"]
+# Read data catalogs as DCAT (`kind = "dcat"`), likewise.
+dcat = ["teialo-workspace/dcat"]
 
 [dependencies]
 anyhow = { workspace = true, optional = true }

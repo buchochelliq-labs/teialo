@@ -192,7 +192,7 @@ pub fn exported(sources: &BTreeMap<String, usize>) -> Table {
     rows
 }
 
-/// What a `teialo export --format skos` holds, and how many.
+/// What a `teialo export` in SKOS, DCAT or SSSOM holds, and how many.
 pub fn counted(things: &BTreeMap<String, usize>) -> Table {
     let mut rows = table(&[("Exported", Column::Text), ("How many", Column::Number)]);
     for (name, n) in things {

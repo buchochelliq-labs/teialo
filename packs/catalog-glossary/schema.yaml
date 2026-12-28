@@ -201,10 +201,10 @@ predicates:
     maps_to: dcterms:isReplacedBy
   - id: in_catalog
     label: in catalog
-    definition: The catalog that lists a dataset.
+    definition: The catalog that lists a dataset, or another catalog.
     cardinality: many
     range: Catalog
-    maps_to: dcterms:isPartOf
+    maps_to: dcat:inCatalog
   - id: in_dataset
     label: in dataset
     definition: The dataset a table or another asset is part of.
@@ -217,12 +217,25 @@ predicates:
     cardinality: many
     range: BusinessConcept
     maps_to: dcat:theme
-  # DCAT puts the address on a separate node, a `dcat:Distribution`.
+  - id: keyword
+    label: keyword
+    definition: A word to find a dataset by. For what it is about, use a term from a glossary with `theme`.
+    cardinality: many
+    range: literal
+    maps_to: dcat:keyword
+  - id: publisher
+    label: publisher
+    definition: Who makes a catalog or dataset available to others. For who is accountable for it, use `owned_by`.
+    cardinality: one
+    maps_to: dcterms:publisher
+  # DCAT has the address on a thing of its own, a `dcat:Distribution`, which
+  # also says what format it is in. Exports write one, and `dcat` sources read it.
   - id: available_at
     label: available at
     definition: The address where people or programs can reach the data, such as a page, a file or an API. For the name to query a table by, use `relation`.
     cardinality: many
     range: literal
+    maps_to: dcat:distribution
 
 # Other words people use for these, so `teialo add` understands them.
 claims:

@@ -27,7 +27,8 @@ fin:net-revenue a skos:Concept ;
     skos:definition "Revenue after refunds."@en ;
     skos:broader fin:revenue ;
     skos:inScheme fin:glossary ;
-    dct:creator [ dct:title "Someone" ] .
+    dct:creator [ dct:title "Someone" ] ;
+    dct:source [ dct:issued "2020" ] .
 
 fin:turnover a skos:Concept ;
     skos:prefLabel "Umsatzerlös"@de ;

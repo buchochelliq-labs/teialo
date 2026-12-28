@@ -2,8 +2,8 @@
 //!
 //! A [`SourceKind`] turns a `[[source]]` table into a [`ConfiguredSource`],
 //! which opens a [`Source`] at every sync. [`SourceKinds`] holds the kinds a
-//! workspace knows: `pack`, `git`, `wiki`, `command` and `borrowed` by default, `skos` with
-//! the feature of that name, and any a host registers. `docs/PLUGINS.md` is the guide for authors.
+//! workspace knows: `pack`, `git`, `wiki`, `command` and `borrowed` by default, `skos` and
+//! `dcat` with the features of those names, and any a host registers. `docs/PLUGINS.md` is the guide for authors.
 //!
 //! Sync, not the kind, keeps these guarantees for every source:
 //!
@@ -228,7 +228,9 @@ impl Default for SourceKinds {
         }
         kinds.register(crate::sssom::read::SssomKind).expect("no other kind has its name");
         #[cfg(feature = "skos")]
-        kinds.register(crate::skos::read::SkosKind).expect("no other kind has its name");
+        kinds.register(crate::rdf::read::RdfKind(&crate::rdf::read::SKOS_FILE)).expect("no other kind has its name");
+        #[cfg(feature = "dcat")]
+        kinds.register(crate::rdf::read::RdfKind(&crate::rdf::read::DCAT_FILE)).expect("no other kind has its name");
         kinds
     }
 }
@@ -254,8 +256,8 @@ impl SourceKinds {
     pub fn get(&self, name: &str) -> Result<&dyn SourceKind> {
         self.kinds.get(name).map(|k| &**k).ok_or_else(|| {
             let known: Vec<&str> = self.kinds.keys().map(String::as_str).collect();
-            if name == "skos" && !cfg!(feature = "skos") {
-                return WorkspaceError::Config("this program was built without the `skos` feature, so it has no source kind `skos`".into());
+            if (name == "skos" && !cfg!(feature = "skos")) || (name == "dcat" && !cfg!(feature = "dcat")) {
+                return WorkspaceError::Config(format!("this program was built without the `{name}` feature, so it has no source kind `{name}`"));
             }
             WorkspaceError::Config(format!(
                 "unknown source kind `{name}` (known: {}); for sources from elsewhere see https://github.com/buchochelliq-labs/teialo/blob/main/docs/PLUGINS.md",
@@ -447,7 +449,9 @@ mod tests {
         let mut kinds = SourceKinds::default();
         assert!(kinds.register(BUILT_IN[0]).unwrap_err().to_string().contains("already registered"));
         let error = kinds.get("sharepoint").err().unwrap().to_string();
-        assert!(error.contains("`sharepoint` (known: borrowed, command, git, pack, "), "{error}");
+        let known: Vec<&str> = kinds.kinds.keys().map(String::as_str).collect();
+        assert!(BUILT_IN.iter().all(|kind| known.contains(&kind.name)));
+        assert!(error.contains(&format!("`sharepoint` (known: {})", known.join(", "))), "{error}");
         assert!(SourceKinds::empty().get("pack").is_err());
     }
 }

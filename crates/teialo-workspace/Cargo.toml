@@ -13,7 +13,11 @@ default = ["sqlite"]
 # Keep a workspace's records in SQLite; without it, a host gives its own store.
 sqlite = ["teialo-store/sqlite"]
 # Read glossaries as SKOS (`kind = "skos"`). Writing them needs no feature.
-skos = ["dep:oxjsonld", "dep:oxrdf", "dep:oxttl"]
+skos = ["rdf"]
+# Read data catalogs as DCAT (`kind = "dcat"`), likewise.
+dcat = ["rdf"]
+# What both need: turn on one of them, not this.
+rdf = ["dep:oxjsonld", "dep:oxrdf", "dep:oxttl"]
 
 [dependencies]
 oxjsonld = { workspace = true, optional = true }

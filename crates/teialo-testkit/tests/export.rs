@@ -52,7 +52,11 @@ impl Rdf {
                 GraphName::NamedNode(n) => n.as_str().to_string(),
                 _ => String::new(),
             };
-            let subject = iri(&Term::from(q.subject.clone()));
+            // A thing with no name of its own, such as a distribution.
+            let subject = match Term::from(q.subject.clone()) {
+                Term::BlankNode(n) => n.to_string(),
+                named => iri(&named),
+            };
             out.quads.entry((graph, subject)).or_default().entry(q.predicate.as_str().to_string()).or_default().push(q.object.clone());
         }
         out
@@ -147,7 +151,15 @@ impl Rdf {
     /// What `source` says plainly of `id`, with `property`.
     fn plain(&self, source: &str, id: &str, property: &str) -> BTreeSet<String> {
         let node = self.quads.get(&(format!("{}source/{source}", self.base), format!("{}{id}", self.base)));
-        node.and_then(|n| n.get(property)).into_iter().flatten().map(|t| if let Term::Literal(_) = t { text(t) } else { iri(t) }).collect()
+        node.and_then(|n| n.get(property))
+            .into_iter()
+            .flatten()
+            .map(|t| match t {
+                Term::Literal(_) => text(t),
+                Term::BlankNode(n) => n.to_string(),
+                named => iri(named),
+            })
+            .collect()
     }
 }
 
@@ -228,13 +240,14 @@ predicates:
   - { id: refines, range: Concept, maps_to: skos:broader }
   - { id: note, range: literal, maps_to: dcterms:description }
   - { id: aim, range: Concept, maps_to: https://example.org/terms#aim }
+  - { id: at, range: literal, maps_to: dcat:distribution }
 entities:
   - id: concept:order
     type: Concept
     label: Order
     definition: A confirmed purchase.
     aliases: [purchase]
-    properties: { note: Paid for., grain: one row per order }
+    properties: { note: Paid for., grain: one row per order, at: https://data.example.org/orders }
     relations:
       - { predicate: refines, target: concept:event }
       - { predicate: refines, target: concept:old, valid: { until: '2020-01-01' } }
@@ -248,6 +261,11 @@ fn facts_that_hold_are_said_in_standard_terms() {
     let rdf = assert_round_trips(&graph, "standard terms", None);
     let said = |id: &str, property: &str| rdf.plain("repo", id, property).into_iter().collect::<Vec<_>>();
     let id = |id: &str| format!("{DEFAULT_BASE}{id}");
+    // An address is on a distribution, as DCAT has it, not on the thing itself.
+    let distribution = said("concept:order", "http://www.w3.org/ns/dcat#distribution").remove(0);
+    let distribution = &rdf.quads[&(id("source/repo"), distribution)];
+    assert_eq!(iri(&distribution["http://www.w3.org/ns/dcat#accessURL"][0]), "https://data.example.org/orders");
+    assert!(said("at", "http://www.w3.org/2000/01/rdf-schema#subPropertyOf").is_empty());
     let order = "concept:order";
     assert_eq!(said(order, &format!("{RDF}type")), [format!("{SKOS}Concept"), id("Concept")]);
     assert_eq!(said(order, &format!("{SKOS}prefLabel")), ["Order"]);

@@ -60,6 +60,40 @@ fn a_skos_glossary_comes_in_and_goes_out() {
 }
 
 #[test]
+fn a_dcat_catalog_comes_in_and_goes_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let pack = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs/catalog-glossary");
+    let source = |id: &str, kind: &str, path: &str| format!("[[source]]\nid = \"{id}\"\nlayer = \"central\"\nkind = \"{kind}\"\npath = \"{path}\"\n");
+    std::fs::create_dir(root.join("own")).unwrap();
+    std::fs::write(
+        root.join("own/facts.yaml"),
+        "entities:\n  - { id: table:trips, type: DataAsset, label: trips, properties: { owned_by: Transport }, relations: [{ predicate: has_column, target: table:trips#at }] }\n  - { id: concept:fare, type: BusinessConcept, label: Fare }\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("in.ttl"), "@prefix dcat: <http://www.w3.org/ns/dcat#> .\n@prefix dct: <http://purl.org/dc/terms/> .\n<https://a.example.com/c> a dcat:Catalog ; dct:title \"City\" ; dcat:dataset <https://a.example.com/d> .\n<https://a.example.com/d> a dcat:Dataset ; dct:title \"Trips\" ; dct:temporal [ dcat:startDate \"2026\" ] .\n").unwrap();
+    std::fs::write(root.join("teialo.toml"), source("city", "dcat", "in.ttl") + &source("words", "pack", pack) + &source("own", "pack", "own")).unwrap();
+    let synced = teialo(root, &["sync"]);
+    let told = String::from_utf8(synced.stderr).unwrap();
+    assert!(synced.status.success() && told.contains("(blank nodes): dcterms:temporal 1"), "{told}");
+    let out = teialo(root, &["export", "--format", "dcat"]);
+    let (text, told) = (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap());
+    assert!(text.contains("dcat:catalog <https://a.example.com/c> ;") && text.contains("dcat:dataset <https://a.example.com/d>"), "{text}");
+    for said in ["DCAT has no word for owned_by 1", "such as columns: has_column 1", "left out 1 term that no dataset uses"] {
+        assert!(told.contains(said), "{said}\n{told}");
+    }
+    let written = teialo(root, &["export", "--format", "dcat", "--out", root.join("out.ttl").to_str().unwrap()]);
+    let said = String::from_utf8(written.stdout).unwrap();
+    assert!(said.contains("exported catalogs              1\nexported datasets              2\n"), "{said}");
+    // A catalog may list services alone.
+    std::fs::write(root.join("in.ttl"), "@prefix dcat: <http://www.w3.org/ns/dcat#> .\n@prefix dct: <http://purl.org/dc/terms/> .\n<https://a.example.com/api> a dcat:DataService ; dct:title \"API\" .\n").unwrap();
+    std::fs::write(root.join("teialo.toml"), source("city", "dcat", "in.ttl")).unwrap();
+    assert!(teialo(root, &["sync"]).status.success());
+    let alone = teialo(root, &["export", "--format", "dcat", "--source", "city"]);
+    assert!(alone.status.success(), "{}", String::from_utf8_lossy(&alone.stderr));
+}
+
+#[test]
 fn a_source_is_published_and_borrowed() {
     let dir = tempfile::tempdir().unwrap();
     let team = |name: &str| {

@@ -168,6 +168,7 @@ and a page says how many facts its layout leaves out.
 teialo export --out ontology.jsonld                # everything you have synced
 teialo export --out concepts.jsonld --source repo  # one source
 teialo export --format skos --out glossary.ttl     # your glossary, for other glossary tools
+teialo export --format dcat --out catalog.ttl      # your data catalogs, for data portals and catalog tools
 ```
 
 This writes [JSON-LD](https://www.w3.org/TR/json-ld11/), which RDF tools read
@@ -371,9 +372,9 @@ teialo add "table:orders#net" "stands for" "Net revenue" --kind column
 |---|---|
 | Glossary | `owner` |
 | Term | `means`, `also called`, `broader term`, `related term`, `in glossary`, `owner`, `term status` (draft, approved or deprecated), `replaced by` |
-| Catalog | `owner` |
-| Dataset | `in catalog`, `theme`, `available at`, `owner` |
-| Table | `in dataset`, `has column`, `relation` (the name to query it by), `asset kind`, `stands for`, `theme`, `available at`, `owner` |
+| Catalog | `in catalog`, `publisher`, `owner` |
+| Dataset | `in catalog`, `theme`, `keyword`, `available at`, `publisher`, `owner` |
+| Table | `in dataset`, `has column`, `relation` (the name to query it by), `asset kind`, `stands for`, `theme`, `keyword`, `available at`, `owner` |
 | Column | `data type`, `stands for` |
 
 - **Add your own fields.** Any other words work too: `teialo add "Revenue" "reported
@@ -420,6 +421,42 @@ which other tools may pass over. The JSON-LD export keeps everything.
 Set `base` under `[export]` first, ending in `/`: some tools ignore what
 follows a `#` in an address, and would take all your terms for one. With the
 same base, a glossary you edit in another tool comes back under your own ids.
+
+### Data catalogs from other tools, and back
+
+[DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) is the W3C standard for data catalogs.
+Data portals publish it and many catalog tools export it, as Turtle or JSON-LD:
+
+```toml
+[[source]]
+id = "city"
+layer = "central"
+kind = "dcat"
+path = "catalogs/city.ttl"
+```
+
+It takes the same settings as a `skos` source, and keeps to the same rules: addresses
+stay as ids, nothing is fetched, and nothing is dropped unsaid. With the
+catalog-glossary pack:
+
+- **Catalogs, datasets, publishers, themes and keywords** become yours to ask about. A
+  catalog inside another catalog stays one.
+- **`available at`** is the address on each of DCAT's distributions. Its format, size
+  and title come along as details of it.
+- **Themes join catalogs and glossaries.** A theme's address is the term's id, so with
+  that glossary as a `skos` source the dataset leads to its definition.
+- **Two catalogs that describe one dataset** stay two sources. Where they disagree, you
+  see a conflict, with who says what.
+
+`teialo export --format dcat` writes one catalog that lists the others: your own, and
+each one you read as a catalog of its own inside, not mixed with yours. A record for each
+entry says which source described it and when that was read. The command says what DCAT
+has no way to say. Above all, DCAT describes datasets, not what is in them: columns and
+keys are left out, and only the JSON-LD export has them.
+
+Some portals ask for more than DCAT does. Those of the EU (DCAT-AP) want a title, a
+description and a publisher for every catalog: give yours with `teialo add`. The licence
+of a dataset or a theme from the EU's own list is not something Teialo adds for you.
 
 ### Linking terms of different glossaries
 
