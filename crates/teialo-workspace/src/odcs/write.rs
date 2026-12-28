@@ -330,12 +330,19 @@ impl Writer<'_> {
             };
             values.iter().filter_map(columns).collect()
         };
-        let primary = keys(&words.primary_key).into_iter().next().unwrap_or_default();
+        let mut primary = keys(&words.primary_key).into_iter().next().unwrap_or_default();
+        // Some of its columns alone would be another key.
+        if primary.iter().any(|c| !self.names[id].columns.iter().any(|known| known.eq_ignore_ascii_case(c))) {
+            primary.clear();
+            *self.report.not_described.entry(words.primary_key.clone().unwrap_or_default()).or_default() += 1;
+        }
         let unique = keys(&words.unique_key);
-        // The standard can mark one column as unique, not several together.
-        let together = unique.iter().filter(|columns| columns.len() > 1).count();
-        if let (Some(word), true) = (&words.unique_key, together > 0) {
-            *self.report.not_described.entry(word.clone()).or_default() += together;
+        // The standard can mark one column as unique, not several together, nor
+        // one that is not there.
+        let known = |c: &String| self.names[id].columns.iter().any(|known| known.eq_ignore_ascii_case(c));
+        let unmarked = unique.iter().filter(|columns| columns.len() != 1 || !known(&columns[0])).count();
+        if let (Some(word), true) = (&words.unique_key, unmarked > 0) {
+            *self.report.not_described.entry(word.clone()).or_default() += unmarked;
         }
         for (at, column) in view.entities(&words.columns).into_iter().enumerate() {
             let known = views.all.get(column);
@@ -360,10 +367,6 @@ impl Writer<'_> {
             out.properties.push(element);
         }
         self.report.columns += out.properties.len();
-        let missing = |columns: &[String]| columns.iter().any(|c| !out.properties.iter().any(|p| p.name.eq_ignore_ascii_case(c)));
-        if let (Some(word), true) = (&words.primary_key, missing(&primary)) {
-            *self.report.not_described.entry(word.clone()).or_default() += 1;
-        }
         out.relationships = self.relationships(view);
         out
     }

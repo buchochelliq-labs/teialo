@@ -346,6 +346,15 @@ fn a_start_on_a_contract_says_what_is_missing() {
     let (text, report) = export(&graph, &["model.shop.orders", "carts"]);
     assert!(!text.contains("Order systems") && report.not_described.get("owned_by") == Some(&1), "{text}");
 
+    let unknown = format!("{DBT}  - {{ subject: model.shop.orders, predicate: unique_key, object: {{ literal: [LINE] }} }}\n");
+    let (_, report) = export(&Team::new(&["catalog-glossary"], &[("orders.odcs.yaml", ORDERS)], &unknown).read().0, &["model.shop.orders"]);
+    assert_eq!(report.not_described.get("unique_key"), Some(&1));
+    // Part of a key is another, stronger key, so it is all or nothing.
+    let partly = DBT.replace("[ORDER_ID] }", "[ORDER_ID, LINE] }");
+    let (text, report) =
+        export(&Team::new(&["catalog-glossary"], &[("orders.odcs.yaml", &ORDERS.replace("primaryKey: true, ", ""))], &partly).read().0, &["model.shop.orders"]);
+    assert!(!text.contains("primaryKey") && report.not_described.get("primary_key") == Some(&1), "{text}");
+
     let mut out = Vec::new();
     let unknown = graph.export_odcs(&ExportRequest::default(), &["Nothing".into()], &mut out).unwrap_err().to_string();
     assert!(unknown.contains("`Nothing` is no table here"), "{unknown}");
