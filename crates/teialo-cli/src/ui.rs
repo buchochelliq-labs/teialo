@@ -568,6 +568,12 @@ fn called(term: &Term) -> String {
     term.label.clone().unwrap_or_else(|| term.id.clone())
 }
 
+/// What speaks against a link if it is accepted as this kind.
+pub fn against(review: &LinkReview, kind: LinkKind) -> impl Iterator<Item = &String> {
+    let same = if kind == LinkKind::Same { review.same.warnings.as_slice() } else { &[] };
+    review.warnings.iter().chain(same)
+}
+
 /// A proposed link: both terms side by side, then what accepting it does.
 fn link(pending: &Pending, review: &LinkReview) -> Renderables {
     let mut sides = Table::grid().padding(0, 2, 0, 0).expand(true);
@@ -608,7 +614,7 @@ fn link(pending: &Pending, review: &LinkReview) -> Renderables {
             row("Already", text(joined, "dim"));
         }
     }
-    for warning in &pending.warnings {
+    for warning in against(review, review.kind).chain(&pending.warnings) {
         row("Warning", text(warning, "yellow"));
     }
     if terms.iter().any(|t| t.instructions) {

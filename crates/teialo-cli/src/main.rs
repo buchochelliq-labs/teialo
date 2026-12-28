@@ -546,13 +546,16 @@ fn links(graph: &Graph, action: Option<LinkAction>) -> Result<()> {
 fn accept(graph: &Graph, digest: &str, by: Option<String>, value: Option<&str>, kind: Option<LinkKind>, yes: bool) -> Result<()> {
     let by = reviewer(by)?;
     let proposal = graph.pending_proposals()?.into_iter().find(|p| p.digest == digest);
-    let seen = match proposal.and_then(|p| p.link) {
+    let link = proposal.and_then(|p| p.link);
+    if let Some(link) = &link {
+        ui::against(link, kind.unwrap_or(link.kind)).for_each(|w| ui::warning(w));
+    }
+    let seen = match link {
         Some(link) if kind.unwrap_or(link.kind) == LinkKind::Same && link.same.is_longer() => {
             ui::warning(&format!("{} terms would all mean the same:", link.same.terms.len()));
             for term in &link.same.terms {
                 println!("  {} ({})", ui::safe(&term.name()), ui::safe(&term.home()));
             }
-            link.same.warnings.iter().for_each(|w| ui::warning(w));
             if !yes && !add::ask("Do all of them mean exactly the same?", "accepted")? {
                 return Ok(());
             }
@@ -894,6 +897,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                         }
                         if link.kind == LinkKind::Same && link.same.is_longer() {
                             println!("  all the same: {}", link.same.ids().join(", "));
+                        }
+                        for warning in ui::against(link, link.kind) {
+                            println!("  warning: {}", ui::safe(warning));
                         }
                     }
                     for warning in warnings {
