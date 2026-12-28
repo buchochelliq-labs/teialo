@@ -389,3 +389,23 @@ fn out_and_in_again_keeps_every_fact() {
     assert!(text.contains("from: schema/table:5e9f1c2a-7b6d-4e3f-8a1b-2c3d4e5f6a7b-orders/properties/customer_id"), "{text}");
     assert!(text.contains("to: customers.id"), "{text}");
 }
+
+/// Ids that differ only in what the standard does not allow in one stay apart.
+#[test]
+fn a_reference_leads_to_the_table_it_is_about() {
+    let table = |id: &str| {
+        format!(
+            "  - {{ id: {id}, type: DataAsset, label: people, relations: [{{ predicate: has_column, target: \"{id}#a b\" }}, {{ predicate: has_column, target: \"{id}#a.b\" }}] }}\n  - {{ id: \"{id}#a b\", type: Attribute }}\n  - {{ id: \"{id}#a.b\", type: Attribute }}\n"
+        )
+    };
+    let refers = |to: &str, column: &str| {
+        format!(
+            "  - {{ subject: shop.x, predicate: references, object: {{ entity: {to} }}, qualifiers: {{ from_columns: [a b], to_columns: [{column}], basis: declared }} }}\n"
+        )
+    };
+    let models = format!("entities:\n{}{}claims:\n{}{}", table("shop-x"), table("shop.x"), refers("shop-x", "a.b"), refers("shop.x", "a b"));
+    let draft = export(&Team::new(&["catalog-glossary"], &[("orders.odcs.yaml", ORDERS)], &models).read().0, &["shop.x", "shop-x"]).0;
+    let again = Team::new(&["catalog-glossary"], &[("again.odcs.yaml", &draft.replace("status: draft", "status: active"))], "entities: []").read().0;
+    let to = |table: &str, column: &str| format!("-> {table} {{\"basis\":\"declared\",\"from_columns\":[\"a b\"],\"to_columns\":[\"{column}\"]}}");
+    assert_eq!(says(&facts(&again), "shop.x", "references"), [to("shop-x", "a.b"), to("shop.x", "a b")], "{draft}");
+}

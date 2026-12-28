@@ -161,6 +161,9 @@ pub(crate) fn contract(workspace: &Workspace, store: &dyn Store, request: &Expor
     let mut seen = BTreeMap::<String, usize>::new();
     writer.names.values().for_each(|names| *seen.entry(names.name.clone()).or_default() += 1);
     writer.names.values_mut().for_each(|names| names.by_id |= seen[&names.name] > 1);
+    let mut seen = BTreeMap::<String, usize>::new();
+    writer.names.values().for_each(|names| *seen.entry(names.stable.clone()).or_default() += 1);
+    writer.names.iter_mut().filter(|(_, names)| seen[&names.stable] > 1).for_each(|(id, names)| names.stable = told_apart(id));
 
     // A contract names one team, so only one that every table here has.
     let owned: Vec<&str> = wanted.iter().filter_map(|id| views.all[id].text(words.owner.as_deref()?)).collect();
@@ -270,6 +273,12 @@ fn stable(text: &str) -> String {
     text.chars().map(|c| if c.is_whitespace() || ".#/\\@!%&^".contains(c) { '-' } else { c }).collect()
 }
 
+/// An id for one of several that would have the same, such as `a.b` and `a b`.
+/// It does not depend on what else is in the contract.
+fn told_apart(text: &str) -> String {
+    format!("{}-{}", stable(text), &hex_sha256(text.as_bytes())[..8])
+}
+
 impl Names {
     fn new(views: &Views, id: &str, has_column: &str) -> Self {
         let view = &views.all[id];
@@ -288,9 +297,8 @@ impl Names {
 
     fn column_id(&self, at: usize) -> Option<String> {
         let own = |at: usize| stable(&self.columns[at]);
-        // Two names can be one id, such as `a.b` and `a b`.
         let shared = (0..self.columns.len()).any(|other| other != at && own(other) == own(at));
-        self.by_id.then(|| if shared { format!("{}-{}", own(at), at + 1) } else { own(at) })
+        self.by_id.then(|| if shared { told_apart(&self.columns[at]) } else { own(at) })
     }
 
     /// How a relationship names the column.
