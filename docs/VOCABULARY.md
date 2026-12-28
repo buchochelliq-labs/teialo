@@ -241,9 +241,34 @@ kept with each link; other columns are named in what sync says.
 
 - Facts that [`onto:scope`](#scope) limits, and everything about an entity that it
   limits. The command says how many. A file is read by whoever gets it.
-- Pending proposals on this machine, the team's choice between
-  [meanings](USAGE.md#words-teams-count-differently), page layouts, and the settings in
-  `teialo.toml`, such as which source wins a disagreement.
+  `teialo export --all --include-restricted` has them, each with its scope.
+- What is not a fact. `teialo export --all` writes it beside the graph, in
+  [`workspace.json`](#workspacejson).
+
+## workspace.json
+
+`teialo export --all` writes two files that hold everything: `graph.jsonld`, as specified
+above, and `workspace.json`, for what is not a fact and still changes an answer. It is
+plain JSON:
+
+| Field | What it holds |
+|---|---|
+| `teialo`, `format` | `"workspace"`, and the version of this format: `1` |
+| `exported_at` | When it was written |
+| `resolution` | `mode`, and `priority`: the sources whose value wins a disagreement, first one first. With the mode `preserve`, or between sources that are not listed, no value wins |
+| `sources` | Each source's `id`, its `role` and how many `facts` it has in `graph.jsonld`, so you can check that you read them all |
+| `own_pack` | The `source` that the team writes its own facts in, the pack's `manifest`, and `accepted`: for the facts accepted from a proposal or read in code, by claim id, the `proposal`, when it was accepted, and the `evidence` (file, lines, commit, fingerprint) |
+| `meanings` | For a word that [teams count differently](USAGE.md#words-teams-count-differently), the meaning this team chose |
+| `layouts` | How the team arranged its pages, by type |
+| `proposals` | Suggested facts, with their `status`: `pending`, `accepted` or `rejected`. `payload` is the fact, and why |
+| `feedback` | What each team [said of another's facts](USAGE.md#saying-what-you-make-of-another-teams-facts), by source and claim id |
+| `export`, `team` | The `[export]` and `[team]` settings, less the folder the teams share |
+
+A claim id is the last part of a statement's address in `graph.jsonld`, and entity ids are as in Teialo.
+
+`teialo restore` reads both files, and only as Teialo writes them. It checks each statement against its id
+and the count of each source before it writes anything. Another program that writes facts
+for Teialo should write one of the [source formats](USAGE.md) instead.
 
 ## Statements
 

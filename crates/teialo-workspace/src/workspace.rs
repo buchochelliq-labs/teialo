@@ -416,10 +416,11 @@ impl Workspace {
         let retrieved_at = self.now();
         let (mut records, mut notes) = (Vec::new(), Vec::new());
         let mut cursor: Option<String> = None;
-        let mut version = None;
+        let (mut version, mut as_of) = (None, None);
         for _ in 0..MAX_PAGES {
             let page = source.fetch(cursor.as_deref())?;
             version = page.version.or(version);
+            as_of = page.as_of.or(as_of);
             notes.extend(page.notes);
             for mut record in page.records {
                 if record.provenance.source_id != config.id || record.provenance.layer != config.layer {
@@ -443,7 +444,7 @@ impl Workspace {
                         kind: config.kind.clone(),
                         layer: config.layer,
                         version: version.clone(),
-                        synced_at: retrieved_at,
+                        synced_at: as_of.unwrap_or(retrieved_at),
                         record_count: records.len(),
                     };
                     store.replace_source(&state, &records)?;
@@ -484,7 +485,7 @@ fn check_teams(sources: &BTreeMap<String, Box<dyn ConfiguredSource>>) -> Result<
 }
 
 /// Source ids are usable and unique, and priorities name them.
-fn validate(config: &Config) -> Result<()> {
+pub(crate) fn validate(config: &Config) -> Result<()> {
     let mut seen = BTreeSet::new();
     for source in &config.sources {
         // One `/` at most, between a team and its source.

@@ -12,7 +12,7 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 use teialo_core::{Authority, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity};
 use teialo_workspace::digest::{DigestOptions, DigestStyle};
-use teialo_workspace::graph::{Acceptance, ExportRequest, Grants, Graph as Inner, GraphError, LinkKind};
+use teialo_workspace::graph::{Acceptance, ExportRequest, Grants, Graph as Inner, GraphError, LinkKind, TakeoutRequest};
 use teialo_workspace::pack::{PackSource, PackText};
 use teialo_workspace::{SyncOutcome, Workspace};
 
@@ -511,6 +511,28 @@ impl Graph {
             Ok((String::from_utf8(out).expect("YAML is UTF-8"), report))
         })?;
         Ok((text, answer(py, &report)?))
+    }
+
+    /// Everything in one new folder: every fact, the team's choices, and files
+    /// for other tools. Gives what each file holds and cannot say. Facts that a
+    /// scope limits are named, and left out unless `include_restricted`.
+    #[pyo3(signature = (folder, *, include_restricted=false, base=None))]
+    fn take_out<'py>(&self, py: Python<'py>, folder: std::path::PathBuf, include_restricted: bool, base: Option<String>) -> PyResult<Bound<'py, PyAny>> {
+        let plan = self.ask(py, move |graph| {
+            let plan = graph.plan_takeout(&TakeoutRequest { restricted: include_restricted, base })?;
+            plan.write(&folder).map_err(|e| GraphError::Config(e.to_string()))?;
+            Ok(plan)
+        })?;
+        answer(py, &plan)
+    }
+
+    /// Put what `take_out` wrote to `folder` into `root`, a new workspace, and
+    /// open it. It gives the same answers.
+    #[staticmethod]
+    fn restore(py: Python<'_>, folder: std::path::PathBuf, root: std::path::PathBuf) -> PyResult<Self> {
+        let to = root.clone();
+        py.detach(move || teialo_workspace::takeout::restore(&folder, &to).map_err(|e| GraphError::Config(e.to_string()))).map_err(graph_error)?;
+        Self::open(py, root)
     }
 
     /// Ask for a fact to be recorded. It is pending until a person accepts it.

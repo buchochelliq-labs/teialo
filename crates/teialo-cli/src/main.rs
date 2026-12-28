@@ -12,9 +12,8 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_workspace::graph::{Acceptance, ExportRequest, LinkKind, SearchRequest, SssomReport};
-use teialo_workspace::skos::LeftOut;
-use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace, compact};
+use teialo_workspace::graph::{Acceptance, ExportRequest, LinkKind, SearchRequest, TakeoutRequest};
+use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace};
 
 #[derive(Parser)]
 #[command(name = "teialo", version, about = "Layered, provenance-preserving ontology for agents")]
@@ -185,6 +184,25 @@ enum Command {
         /// Write here instead of standard output.
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Take everything out, into the new folder `--out` names: every fact, what
+        /// your team chose, proposals, and files for other tools. Shows what
+        /// goes in and what does not, then asks.
+        #[arg(long, requires = "out", conflicts_with_all = ["format", "only", "about"])]
+        all: bool,
+        /// With `--all`: also the facts that `onto:scope` limits.
+        #[arg(long, requires = "all")]
+        include_restricted: bool,
+        /// With `--all`: write without asking.
+        #[arg(long, short, requires = "all")]
+        yes: bool,
+    },
+    /// Put everything `teialo export --all` took out into a new workspace, which
+    /// then gives the same answers. The folder `--root` names must have none.
+    ///
+    /// teialo --root new-workspace restore my-export
+    Restore {
+        /// The folder `teialo export --all` wrote.
+        from: PathBuf,
     },
     /// Open the graph in your browser: look things up, add facts, review
     /// proposals and arrange your team's pages. Only this machine can reach it.
@@ -622,63 +640,6 @@ fn review(graph: Graph, by: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// What an export in `standard` could not say, one line each.
-struct Lost<'a> {
-    standard: &'a str,
-    conflicts: &'a [LeftOut],
-    own_words: &'a BTreeMap<String, usize>,
-    plainer: usize,
-    not_now: usize,
-    proposals: usize,
-}
-
-fn lost(report: &Lost) {
-    let facts = |n: usize| format!("{n} fact{}", if n == 1 { "" } else { "s" });
-    let standard = report.standard;
-    for c in report.conflicts {
-        let said = c.written.as_ref().map_or("neither side is written".to_string(), |w| format!("`{w}` is written"));
-        let others: Vec<String> = c.left_out.iter().map(|v| format!("`{v}`")).collect();
-        ui::warning(&format!("sources disagree on {} of {}: {said}, without {}.", compact::predicate(&c.predicate), c.id, others.join(" or ")));
-    }
-    if !report.own_words.is_empty() {
-        let words: Vec<String> = report.own_words.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
-        ui::warning(&format!("{standard} has no word for {}: written in your own, which other tools may pass over.", words.join(", ")));
-    }
-    if report.plainer > 0 {
-        ui::warning(&format!("wrote {} without their dates or details, which {standard} has no place for.", facts(report.plainer)));
-    }
-    if report.not_now > 0 {
-        ui::warning(&format!("left out {} that have ended or not begun.", facts(report.not_now)));
-    }
-    if report.proposals > 0 {
-        ui::warning(&format!("left out {} nobody has accepted yet.", facts(report.proposals)));
-    }
-}
-
-/// What an SSSOM export could not say, one line each.
-fn lost_links(report: &SssomReport) {
-    let links = |n: usize| add::count(n, "link");
-    if report.broken > 0 {
-        ui::warning(&format!("wrote {} to or from a term that no source here describes: broken here, and maybe not elsewhere.", links(report.broken)));
-    }
-    if !report.own_words.is_empty() {
-        let words: Vec<String> = report.own_words.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
-        ui::warning(&format!("no standard has a word for {}: written in your own, which other tools may pass over.", words.join(", ")));
-    }
-    if report.plainer > 0 {
-        ui::warning(&format!("wrote {} without their dates or details, which SSSOM has no place for.", links(report.plainer)));
-    }
-    if report.not_now > 0 {
-        ui::warning(&format!("left out {} that have ended or not begun.", links(report.not_now)));
-    }
-    if report.proposals > 0 {
-        ui::warning(&format!("left out {} nobody has accepted yet.", links(report.proposals)));
-    }
-    if report.unlicensed {
-        ui::warning("SSSOM asks for a licence, and none is set: put the address of yours in `license` under [export] in teialo.toml.");
-    }
-}
-
 /// `teialo export`: the file, then what is in it and what is not.
 fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[String], out: Option<PathBuf>) -> Result<()> {
     if !about.is_empty() && !matches!(format, ExportFormat::Odcs) {
@@ -698,14 +659,7 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[Strin
             if report.terms == 0 {
                 bail!("there are no terms to export: no type that maps to `skos:Concept` has any (the catalog-glossary and data-modelling packs map theirs)");
             }
-            lost(&Lost {
-                standard: "SKOS",
-                conflicts: &report.conflicts,
-                own_words: &report.own_words,
-                plainer: report.plainer,
-                not_now: report.not_now,
-                proposals: report.proposals,
-            });
+            report.losses().iter().for_each(|loss| ui::warning(loss));
             let glossary = BTreeMap::from([("terms".to_string(), report.terms), ("glossaries".to_string(), report.glossaries)]);
             (report.withheld, report.facts, (ui::counted(&glossary), glossary))
         }
@@ -716,24 +670,7 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[Strin
                     "there are no datasets to export: no type that maps to `dcat:Dataset` or `dcat:Catalog` has any (the catalog-glossary and data-modelling packs map theirs)"
                 );
             }
-            lost(&Lost {
-                standard: "DCAT",
-                conflicts: &report.conflicts,
-                own_words: &report.own_words,
-                plainer: report.plainer,
-                not_now: report.not_now,
-                proposals: report.proposals,
-            });
-            if !report.not_described.is_empty() {
-                let links: Vec<String> = report.not_described.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
-                ui::warning(&format!(
-                    "left out links to what is not in the file, such as columns: {}. DCAT describes datasets, not what is inside them.",
-                    links.join(", ")
-                ));
-            }
-            if report.other_terms > 0 {
-                ui::warning(&format!("left out {} that no dataset uses: `--format skos` writes your whole glossary.", add::count(report.other_terms, "term")));
-            }
+            report.losses().iter().for_each(|loss| ui::warning(loss));
             let mut catalog = BTreeMap::from([("catalogs".to_string(), report.catalogs), ("datasets".to_string(), report.datasets)]);
             if report.services > 0 {
                 catalog.insert("services".into(), report.services);
@@ -745,7 +682,7 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[Strin
             if report.links == 0 {
                 bail!("there are no links to export: `teialo links suggest` looks for terms of different glossaries that share a name");
             }
-            lost_links(&report);
+            report.losses().iter().for_each(|loss| ui::warning(loss));
             let links = BTreeMap::from([("links".to_string(), report.links)]);
             (report.withheld, report.links, (ui::counted(&links), links))
         }
@@ -754,22 +691,7 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[Strin
             if report.tables == 0 {
                 bail!("there are no tables to write a contract about: no source here describes any");
             }
-            lost(&Lost {
-                standard: "ODCS",
-                conflicts: &report.conflicts,
-                own_words: &BTreeMap::new(),
-                plainer: 0,
-                not_now: report.not_now,
-                proposals: report.proposals,
-            });
-            if !report.not_described.is_empty() {
-                let words: Vec<String> = report.not_described.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
-                ui::warning(&format!(
-                    "left out what a contract has no place for, what not all of its tables share, or what leads to a table that is not in it: {}.",
-                    words.join(", ")
-                ));
-            }
-            ui::warning(&format!("this is a start, not a contract. Still to add by a person: {}.", report.to_finish.join("; ")));
+            report.losses().iter().for_each(|loss| ui::warning(loss));
             let held = BTreeMap::from([("tables", report.tables), ("columns", report.columns), ("term links", report.terms)].map(|(k, n)| (k.to_string(), n)));
             (report.withheld, report.tables, (ui::counted(&held), held))
         }
@@ -812,6 +734,50 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[Strin
     Ok(())
 }
 
+/// `teialo export --all`: what would go in and what not, then the folder.
+fn take_out(graph: &Graph, dir: &std::path::Path, restricted: bool, yes: bool) -> Result<()> {
+    let plan = graph.plan_takeout(&TakeoutRequest { restricted, base: None })?;
+    match ui::stdout() {
+        Some(console) => console.print(&ui::takeout(&plan)),
+        None => plan.files.iter().for_each(|f| println!("{:<20} {}", f.name, ui::safe(&f.holds).replace('\n', " "))),
+    }
+    plan.files.iter().flat_map(|f| f.losses.iter().map(move |l| (f, l))).for_each(|(f, l)| note(&format!("{}: {l}", f.name)));
+    plan.not_here.iter().filter(|what| !what.contains("restricted fact")).for_each(|what| note(&format!("Not in it: {what}.")));
+    if !plan.restricted.is_empty() {
+        let what = format!("{}: {}", add::count(plan.restricted.len(), "restricted fact"), ui::some(&plan.restricted, 10));
+        ui::warning(&match restricted {
+            true => format!("this takes out {what}. Whoever gets the folder can read them."),
+            false => format!("this leaves out {what}. To take them too, pass --include-restricted."),
+        });
+    }
+    ui::warning("it holds what was synced with your own access, and people's names. Copies cannot be recalled: share it only with people who may see both.");
+    let facts = add::count(plan.sources.values().sum(), "fact");
+    if !yes && !add::ask(&format!("Write {facts} from {} to {}?", add::count(plan.sources.len(), "source"), dir.display()), "written")? {
+        return Ok(());
+    }
+    plan.write(dir)?;
+    done(&format!("Wrote {facts} from {} to {}.", add::count(plan.sources.len(), "source"), dir.display()));
+    note("README.md in it says what each file is. `teialo --root <a new folder> restore <this one>` puts it back.");
+    Ok(())
+}
+
+/// `teialo restore`: a workspace from what `teialo export --all` wrote.
+fn restore(from: &std::path::Path, root: &std::path::Path) -> Result<()> {
+    let restored = teialo_workspace::takeout::restore(from, root)?;
+    match ui::stdout() {
+        Some(console) => console.print(&ui::facts_by_source("Restored", &restored.sources)),
+        None => restored.sources.iter().for_each(|(id, n)| println!("restored {id:<16} {n:>6}")),
+    }
+    let proposals = if restored.proposals > 0 { format!(", and {}", add::count(restored.proposals, "proposal")) } else { String::new() };
+    done(&format!("Restored {}{proposals} to {}.", add::count(restored.sources.values().sum(), "fact"), root.display()));
+    let own = &restored.own_pack;
+    note(&format!("`{own}` is your team's own pack, in .ontology: add to it, edit it and commit it."));
+    if restored.sources.keys().any(|id| id != own) {
+        note("The other sources say what they said when they were exported. To read one again, give it its old kind and settings in teialo.toml.");
+    }
+    Ok(())
+}
+
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -820,6 +786,10 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
 async fn run(cli: Cli) -> Result<ExitCode> {
     if let Command::Init { central, central_paths, agents, extensions } = cli.command {
         init(&cli.root, central, central_paths, agents, extensions)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::Restore { from } = cli.command {
+        restore(&from, &cli.root)?;
         return Ok(ExitCode::SUCCESS);
     }
     let workspace = Workspace::load(&cli.root).context("loading workspace")?;
@@ -1035,8 +1005,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Command::Export { format, only, about, out } => export(&graph, format, only, &about, out)?,
-        Command::Init { .. } | Command::App { .. } | Command::Mcp => unreachable!("handled above"),
+        Command::Export { all: true, out: Some(dir), include_restricted, yes, .. } => take_out(&graph, &dir, include_restricted, yes)?,
+        Command::Export { format, only, about, out, .. } => export(&graph, format, only, &about, out)?,
+        Command::Init { .. } | Command::Restore { .. } | Command::App { .. } | Command::Mcp => unreachable!("handled above"),
     }
     Ok(ExitCode::SUCCESS)
 }

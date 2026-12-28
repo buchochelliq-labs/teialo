@@ -52,6 +52,29 @@ pub struct OdcsReport {
     pub withheld: usize,
 }
 
+impl OdcsReport {
+    /// What the contract leaves out and still needs, a sentence each.
+    pub fn losses(&self) -> Vec<String> {
+        let mut out = crate::export::Lost {
+            standard: "ODCS",
+            conflicts: &self.conflicts,
+            own_words: &BTreeMap::new(),
+            plainer: 0,
+            not_now: self.not_now,
+            proposals: self.proposals,
+        }
+        .sentences();
+        if !self.not_described.is_empty() {
+            out.push(format!(
+                "left out what a contract has no place for, what not all of its tables share, or what leads to a table that is not in it: {}.",
+                crate::export::by_word(&self.not_described)
+            ));
+        }
+        out.push(format!("this is a start, not a contract. Still to add by a person: {}.", self.to_finish.join("; ")));
+        out
+    }
+}
+
 /// A type of a database column: its name as most write it, and its size.
 fn column_type(text: &str) -> (String, Option<String>) {
     let text = text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");

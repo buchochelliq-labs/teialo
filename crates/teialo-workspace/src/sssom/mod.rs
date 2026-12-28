@@ -59,3 +59,31 @@ pub struct SssomReport {
     /// No licence is set, which the file has to say.
     pub unlicensed: bool,
 }
+
+impl SssomReport {
+    /// What SSSOM had no way to say, a sentence each.
+    pub fn losses(&self) -> Vec<String> {
+        let links = |n| crate::export::count(n, "link");
+        let mut out = Vec::new();
+        if self.broken > 0 {
+            out.push(format!("wrote {} to or from a term that no source here describes: broken here, and maybe not elsewhere.", links(self.broken)));
+        }
+        if !self.own_words.is_empty() {
+            let words = crate::export::by_word(&self.own_words);
+            out.push(format!("no standard has a word for {words}: written in your own, which other tools may pass over."));
+        }
+        if self.plainer > 0 {
+            out.push(format!("wrote {} without their dates or details, which SSSOM has no place for.", links(self.plainer)));
+        }
+        if self.not_now > 0 {
+            out.push(format!("left out {} that have ended or not begun.", links(self.not_now)));
+        }
+        if self.proposals > 0 {
+            out.push(format!("left out {} nobody has accepted yet.", links(self.proposals)));
+        }
+        if self.unlicensed {
+            out.push("SSSOM asks for a licence, and none is set: put the address of yours in `license` under [export] in teialo.toml.".into());
+        }
+        out
+    }
+}

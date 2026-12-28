@@ -441,6 +441,40 @@ fn held(workspace: &Workspace) -> Vec<Feedback> {
     state(workspace).ok().and_then(|dir| std::fs::read_to_string(dir.join(HELD)).ok()).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
+/// The held copy, with only what is said of facts that `exists` knows by the id
+/// of their source here, and how many others were said something of.
+pub(crate) fn about(workspace: &Workspace, exists: impl Fn(&str, &str) -> bool) -> (Vec<Feedback>, usize) {
+    let own = Team::of(workspace).ok().map(|t| format!("{}/", t.id));
+    let mut files = held(workspace);
+    let mut dropped = BTreeSet::new();
+    for file in &mut files {
+        for (source, facts) in &mut file.facts {
+            let here = own.as_ref().and_then(|own| source.strip_prefix(own.as_str())).unwrap_or(source);
+            facts.retain(|claim, _| {
+                let known = exists(here, claim);
+                if !known {
+                    dropped.insert((source.clone(), claim.clone()));
+                }
+                known
+            });
+        }
+        file.facts.retain(|_, facts| !facts.is_empty());
+        file.sha256 = file.hash().unwrap_or_default();
+    }
+    (files, dropped.len())
+}
+
+/// Hold `files` in the workspace at `root`, as a sync would.
+#[cfg(feature = "sqlite")]
+pub(crate) fn hold(root: &Path, files: &[Feedback]) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let dir = root.join(crate::workspace::STATE_DIR);
+    std::fs::create_dir_all(&dir)?;
+    Ok(replace(&dir.join(HELD), &serde_json::to_string(files).map_err(|e| error(e.to_string()))?)?)
+}
+
 /// Copy every team's file here. A file that cannot be read leaves what was
 /// held from that team, and is told.
 pub(crate) fn gather(workspace: &Workspace) -> Result<Vec<String>> {

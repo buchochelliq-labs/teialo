@@ -193,12 +193,27 @@ It never changes `teialo.toml` or `teialo.lock`; a locally disabled source keeps
 pin for everyone else. `teialo init` adds `.teialo/` to `.gitignore`, and every
 command warns if it is not ignored.
 
-### Export, and possibly later import, of synced facts
+### Everything out, and back in
 
-`teialo export` writes a person's synced facts as JSON-LD. Import is not built
-yet; this is recorded so that current choices keep it possible. A teammate could
-import an export, for example to onboard without access to every source, or
-to hand a snapshot to CI.
+`teialo export --all` writes a folder and `teialo restore` makes a workspace from it
+(`teialo_workspace::takeout`). [USAGE.md](USAGE.md#taking-your-facts-out) says how to use it. Decided:
+
+- **Two files are the whole.** `graph.jsonld` has the facts and `workspace.json` what is not one.
+  The files in other standards are for other tools, and nothing is read back from them.
+- **A new field cannot be forgotten.** The writer names every field of a record, a source, the
+  settings and a pack file, with no `..`: it does not compile until someone decides how a new one
+  leaves. The tests then compare the answers of every fixture before and after.
+- **A restored source is of kind `export`.** It has the id, layer and role it had, so answers and
+  priorities are the same, and it shows when it was last really read, not when it was restored.
+  Only the team's own pack is written as files again, as people edit it.
+- **No settings that say where a source is read.** A command or an address can hold a
+  credential, and one from a file that someone sent should not run.
+
+### Possibly later: a teammate's export as a source
+
+A teammate could import an export into a workspace that exists, for example to
+onboard without access to every source, or to hand a snapshot to CI. That is not
+built; this is recorded so that current choices keep it possible.
 
 - **Format.** The [JSON-LD export](VOCABULARY.md): one named graph per source,
   with everything a record holds.
@@ -268,6 +283,7 @@ trait Source { fn info(&self) -> SourceInfo; fn fetch(&self, cursor: Option<&str
 | `dcat` | A data catalog in a DCAT 3 file, read as `skos` reads a glossary, by the same code. A thing the file gives no address is one text where a pack has a word for that (`publisher`, `available_at`), and is otherwise counted in what sync says. Behind the `dcat` feature. |
 | `sssom` | Links between terms of different glossaries, from an [SSSOM](VOCABULARY.md#links-as-sssom) table, with who made each and why. A link that a tool made and no person reviewed is `inferred`. Synced after the packs. Needs no feature: it is a table, not RDF. |
 | `odcs` | [Data contracts](VOCABULARY.md#data-contracts-as-odcs), from a file or a folder: tables, columns, keys, owners and term links, all `declared`. The words come from the packs' `tables` behaviour. Synced after the other sources, so that a table two sources describe is one entity, matched by its full name or by the id the contract gives. Needs no feature. |
+| `export` | The facts a source had when `teialo export --all` took them out, from that file. `teialo restore` configures it. See [above](#everything-out-and-back-in). |
 | `borrowed` | Another team's facts, from a file they published. Its id is `team/source`, and no other kind may have a `/`, so a team's facts are never taken for another's. See [below](#facts-between-teams). |
 | `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. Its `role` says whether its facts are the team's, structure or background. |
 

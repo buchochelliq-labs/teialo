@@ -37,3 +37,18 @@ pub struct SkosReport {
     /// Facts left out because `onto:scope` limits who may read them.
     pub withheld: usize,
 }
+
+impl SkosReport {
+    /// What SKOS had no way to say, a sentence each.
+    pub fn losses(&self) -> Vec<String> {
+        crate::export::Lost {
+            standard: "SKOS",
+            conflicts: &self.conflicts,
+            own_words: &self.own_words,
+            plainer: self.plainer,
+            not_now: self.not_now,
+            proposals: self.proposals,
+        }
+        .sentences()
+    }
+}

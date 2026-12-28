@@ -91,6 +91,17 @@ def test_the_graph_can_be_taken_out_as_json_ld():
         cases.export_jsonld(sources=["nope"])
 
 
+def test_everything_goes_out_and_comes_back(tmp_path):
+    cases = teialo.Graph([firm()])
+    plan = cases.take_out(tmp_path / "out", base="https://firm.example/")
+    assert [f["name"] for f in plan["files"]][:3] == ["README.md", "graph.jsonld", "workspace.json"]
+    with pytest.raises(teialo.TeialoError, match="is not empty"):
+        cases.take_out(tmp_path / "out")
+    back = teialo.Graph.restore(tmp_path / "out", tmp_path / "new")
+    assert back.wiki_pages().keys() == cases.wiki_pages().keys()
+    assert json.loads(back.export_jsonld())["@graph"][0]["@graph"] == json.loads(cases.export_jsonld())["@graph"][0]["@graph"]
+
+
 def test_terms_of_two_glossaries_are_linked(tmp_path):
     words = (
         "types: [{ id: Term, maps_to: 'skos:Concept' }]\n"

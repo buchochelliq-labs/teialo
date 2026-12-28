@@ -89,6 +89,7 @@ are these methods, so an agent and your program get the same answer.
 | `export_odcs` | A start on a [data contract](VOCABULARY.md#data-contracts-as-odcs) for the tables you name, and what a person has to finish |
 | `links`, `linked`, `suggest_links` | [Links between terms of different glossaries](USAGE.md#linking-terms-of-different-glossaries): all of them, those of one term, and proposing some by name |
 | `accept_as` | Accepting a proposal with all that the person decided: for a link, its kind and the terms they were shown |
+| `plan_takeout` | [Everything](USAGE.md#taking-your-facts-out) as files in memory: what each holds, cannot say, and is restricted. `Takeout::write` puts them in a folder, and `takeout::restore` (with the `sqlite` feature) makes a workspace of it |
 | `export_sssom` | The links, as [SSSOM](VOCABULARY.md#links-as-sssom) |
 
 A `Graph` can be shared between threads (`Arc<Graph>`); calls wait for one

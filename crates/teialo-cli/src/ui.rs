@@ -19,6 +19,7 @@ use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Completeness, Neighborhood, SourceState};
 use teialo_workspace::compact::{self, predicate};
 use teialo_workspace::feedback::{Impact, Opinion};
+use teialo_workspace::graph::Takeout;
 use teialo_workspace::graph::{Basis, Cited, CodeState, Excerpt, PlannedFact};
 use teialo_workspace::links::{LinkKind, LinkReview, LinkView, Term};
 use teialo_workspace::meanings::WordMeanings;
@@ -185,9 +186,22 @@ pub fn synced(sources: &[(String, usize, String)]) -> Table {
 
 /// The sources in a `teialo export`, and how many facts of each.
 pub fn exported(sources: &BTreeMap<String, usize>) -> Table {
-    let mut rows = table(&[("Exported", Column::Text), ("Facts", Column::Number)]);
+    facts_by_source("Exported", sources)
+}
+
+pub fn facts_by_source(head: &str, sources: &BTreeMap<String, usize>) -> Table {
+    let mut rows = table(&[(head, Column::Text), ("Facts", Column::Number)]);
     for (id, facts) in sources {
         rows.add_row_text(vec![text(id, "bold cyan"), text(&facts.to_string(), "")]);
+    }
+    rows
+}
+
+/// `teialo export --all`: the files, and what is in each.
+pub fn takeout(plan: &Takeout) -> Table {
+    let mut rows = table(&[("File", Column::Text), ("Holds", Column::Text)]);
+    for file in &plan.files {
+        rows.add_row_text(vec![text(&file.name, "bold cyan"), text(&file.holds, "")]);
     }
     rows
 }

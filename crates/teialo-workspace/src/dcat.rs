@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::export::{by_word, count};
 pub use crate::rdf::LeftOut;
 
 /// What a DCAT export holds, and what DCAT has no way to say.
@@ -42,4 +43,29 @@ pub struct DcatReport {
     pub proposals: usize,
     /// Facts left out because `onto:scope` limits who may read them.
     pub withheld: usize,
+}
+
+impl DcatReport {
+    /// What DCAT had no way to say, a sentence each.
+    pub fn losses(&self) -> Vec<String> {
+        let mut out = crate::export::Lost {
+            standard: "DCAT",
+            conflicts: &self.conflicts,
+            own_words: &self.own_words,
+            plainer: self.plainer,
+            not_now: self.not_now,
+            proposals: self.proposals,
+        }
+        .sentences();
+        if !self.not_described.is_empty() {
+            out.push(format!(
+                "left out links to what is not in the file, such as columns: {}. DCAT describes datasets, not what is inside them.",
+                by_word(&self.not_described)
+            ));
+        }
+        if self.other_terms > 0 {
+            out.push(format!("left out {} that no dataset uses: `--format skos` writes your whole glossary.", count(self.other_terms, "term")));
+        }
+        out
+    }
 }

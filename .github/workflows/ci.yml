@@ -88,6 +88,11 @@ jobs:
       - run: "! cargo tree -p teialo-testkit -e normal | grep -E 'sqlite|rmcp|tokio|reqwest|clap|jsonschema|tempfile'"
       - run: cargo clippy --manifest-path examples/fixture-api/Cargo.toml --all-targets --locked
       - run: cargo test --manifest-path examples/fixture-api/Cargo.toml --locked
+      # No lock-in (#70): what the command takes out is read with RDFLib, which is
+      # not Teialo, and is the same after a trip into an empty folder and out.
+      - run: pip install rdflib==7.6.0
+      - run: cargo build -p teialo
+      - run: python examples/read-export/check.py target/debug/teialo
       # The Python package: the wheel as PyPI would have it, installed and
       # tested from Python. The extension is not linked against libpython.
       - run: pip install maturin pytest

@@ -2,8 +2,8 @@
 //!
 //! A [`SourceKind`] turns a `[[source]]` table into a [`ConfiguredSource`],
 //! which opens a [`Source`] at every sync. [`SourceKinds`] holds the kinds a
-//! workspace knows: `pack`, `git`, `wiki`, `command`, `borrowed`, `sssom` and `odcs`
-//! by default, `skos` and `dcat` with the features of those names, and any a host
+//! workspace knows: `pack`, `git`, `wiki`, `command`, `borrowed`, `export`,
+//! `sssom` and `odcs` by default, `skos` and `dcat` with the features of those names, and any a host
 //! registers. `docs/PLUGINS.md` is the guide for authors.
 //!
 //! Sync, not the kind, keeps these guarantees for every source:
@@ -87,8 +87,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use teialo_core::{Authority, Source, SourceInfo};
 use teialo_store::Store;
 
@@ -116,7 +116,7 @@ pub trait SourceKind: Send + Sync {
 }
 
 /// What a source's facts are to the people and agents reading them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceRole {
     /// The team's own facts.
@@ -301,13 +301,14 @@ fn configure<T: ConfiguredSource + DeserializeOwned + 'static>(table: &toml::Tab
     Ok(Box::new(settings::<T>(table)?))
 }
 
-const BUILT_IN: [BuiltIn; 5] = [
+const BUILT_IN: [BuiltIn; 6] = [
     BuiltIn { name: "pack", configure: configure::<Pack>, local_settings: &[] },
     BuiltIn { name: "git", configure: configure::<Git>, local_settings: &[] },
     BuiltIn { name: "wiki", configure: configure::<Wiki>, local_settings: &[] },
     BuiltIn { name: "command", configure: configure::<Command>, local_settings: &["command"] },
     // Where the shared place is can differ between machines.
     BuiltIn { name: crate::sharing::KIND, configure: configure::<crate::sharing::Borrowed>, local_settings: &["path"] },
+    BuiltIn { name: crate::takeout::KIND, configure: configure::<crate::takeout::Exported>, local_settings: &[] },
 ];
 
 /// A pack directory, relative to the workspace root.

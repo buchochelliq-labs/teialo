@@ -76,6 +76,7 @@ pub use crate::proposals::{Acceptance, Proposal, ProposalRequest};
 use crate::sharing::{self, Loan, Offer, Publication};
 pub use crate::skos::SkosReport;
 pub use crate::sssom::SssomReport;
+pub use crate::takeout::{Takeout, TakeoutRequest};
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
 use crate::{SourceRole, add, compact, evidence, meanings, proposals, wiki};
 
@@ -770,6 +771,18 @@ impl Graph {
         // which of the facts its reader may see are limited.
         let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
         Ok(ExportReport { withheld, ..crate::export::jsonld(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
+    }
+
+    /// Everything that can be taken out, as files ready to write to a folder:
+    /// see [`crate::takeout`]. Facts that `onto:scope` limits are named, and left
+    /// out unless the request asks for them. Not for one reader's graph.
+    pub fn plan_takeout(&self, request: &TakeoutRequest) -> Result<Takeout> {
+        if self.view.is_some() {
+            return Err(GraphError::Config("this is one reader's graph: take everything out from the graph it came from".into()));
+        }
+        let full = self.lock();
+        let (open, _) = reader::visible(&**full, &Grants::default())?;
+        crate::takeout::plan(&self.shared.workspace, &**full, &open, request).map_err(invalid_request)
     }
 
     /// Write the team's glossary to `out` as SKOS, in Turtle: see

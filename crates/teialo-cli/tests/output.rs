@@ -265,3 +265,41 @@ fn an_export_is_a_whole_document_with_warnings_apart() {
     std::fs::write(root.join("teialo.toml"), format!("{config}\n[export]\nbase = \"ontology\"\n")).unwrap();
     assert!(String::from_utf8(teialo(root, &args).stderr).unwrap().contains("the export's base is `ontology`"));
 }
+
+#[test]
+fn everything_goes_out_and_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, back) = (dir.path().join("team"), dir.path().join("back"));
+    let folder = dir.path().join("out");
+    let out = folder.to_str().unwrap();
+    std::fs::create_dir(&root).unwrap();
+    assert!(teialo(&root, &["init"]).status.success());
+    let pack = "entities: [{ id: concept:order, label: Order, definition: What a buyer asks for. }]\nclaims:\n  - { subject: concept:order, predicate: rule, object: { literal: Hush }, qualifiers: { 'onto:scope': field:x } }\n";
+    std::fs::write(root.join(".ontology/concepts.yaml"), pack).unwrap();
+    assert!(teialo(&root, &["sync"]).status.success());
+    let said = |root: &Path, args: &[&str]| {
+        let out = teialo(root, args);
+        (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+
+    // It lists first, and nobody can be asked here.
+    let (ok, listed, err) = said(&root, &["export", "--all", "--out", out]);
+    assert!(
+        !ok && listed.contains("graph.jsonld") && err.contains("leaves out 1 restricted fact: concept:order rule") && err.contains("nothing was written"),
+        "{listed}{err}"
+    );
+    assert!(!folder.exists());
+    assert!(!said(&root, &["export", "--all"]).0, "it needs a folder");
+    assert!(!said(&root, &["export", "--include-restricted"]).0);
+    assert!(said(&root, &["export", "--all", "--out", out, "--yes"]).0);
+    assert!(!std::fs::read_to_string(folder.join("graph.jsonld")).unwrap().contains("Hush"));
+    let (ok, _, err) = said(&root, &["export", "--all", "--out", out, "--yes"]);
+    assert!(!ok && err.contains("is not empty"), "{err}");
+
+    let (ok, told, err) = said(&back, &["restore", out]);
+    assert!(ok && told.contains("restored repo") && told.contains("Restored 2 facts"), "{told}{err}");
+    let shown = said(&back, &["show", "concept:order"]).1;
+    assert!(shown.contains("What a buyer asks for.") && !shown.contains("Hush"), "{shown}");
+    let (ok, _, err) = said(&back, &["restore", out]);
+    assert!(!ok && err.contains("restore into an empty folder"), "{err}");
+}

@@ -47,7 +47,7 @@ use teialo_core::{Authority, Cardinality, Claim, Layer, Object, Page, Provenance
 
 pub const MANIFEST: &str = "pack.toml";
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
     #[serde(default)]
@@ -388,6 +388,15 @@ pub(crate) fn read_files(dir: &Path) -> Result<Vec<(String, PackFile)>, Workspac
     }
     paths.sort();
     paths.into_iter().map(|path| Ok((path.strip_prefix(dir).unwrap_or(&path).to_string_lossy().replace('\\', "/"), read_file(&path)?))).collect()
+}
+
+/// The pack's `pack.toml`; the defaults if there is none.
+pub(crate) fn read_manifest(dir: &Path) -> Result<PackManifest, WorkspaceError> {
+    match fs::read_to_string(dir.join(MANIFEST)) {
+        Ok(text) => toml::from_str(&text).map_err(|e| WorkspaceError::Config(format!("{MANIFEST}: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PackManifest::default()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// One file of a pack; an empty one if it does not exist.

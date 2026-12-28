@@ -19,6 +19,8 @@ pub struct Page {
     pub next_cursor: Option<String>,
     /// Version of the snapshot this page belongs to (commit, ETag, revision).
     pub version: Option<String>,
+    /// When a copy was last read from its source, such as an export; none means now.
+    pub as_of: Option<String>,
     /// What the person syncing should know, such as what was left out. One
     /// sentence each.
     pub notes: Vec<String>,

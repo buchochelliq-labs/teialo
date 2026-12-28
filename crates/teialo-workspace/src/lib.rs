@@ -27,6 +27,7 @@ mod rdf;
 pub mod sharing;
 pub mod skos;
 pub mod sssom;
+pub mod takeout;
 pub mod wiki;
 pub mod wikibuild;
 pub mod workspace;

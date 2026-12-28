@@ -28,6 +28,18 @@ context, and every link in it can be followed back to its source. You can see
 who asserted it, with what authority, and where sources disagree. People and
 agents read the same web, through the wiki, the digest and the tools.
 
+## No lock-in
+
+Everything you put into Teialo, you can take out again, without asking anyone.
+`teialo export --all` writes it to a folder: every fact with its source,
+authority and dates, your team's choices, and the parts that fit in the open
+standards for glossaries, data catalogs and contracts. It works offline and needs no account, and
+it says what each file holds and cannot say. The [format is specified](docs/VOCABULARY.md),
+so you can read it without Teialo, and `teialo restore` makes a
+workspace from it that gives the same answers. Every change to Teialo is checked against
+this promise: [the tests](.github/workflows/ci.yml) take workspaces out, read them with
+another tool, and put them back.
+
 ## Design principles
 
 **The graph**

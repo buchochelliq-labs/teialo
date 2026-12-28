@@ -164,6 +164,42 @@ and a page says how many facts its layout leaves out.
 
 ## Taking your facts out
 
+To take everything, name a new folder:
+
+```sh
+teialo export --all --out my-export
+```
+
+This first lists each file, what it holds and what it cannot say, and then
+asks. It works offline and needs no account. You get:
+
+| File | What it holds |
+|---|---|
+| `README.md` | What is in each file, what is in none, and how to read them |
+| `graph.jsonld` | Every fact as its source gave it, one graph per source |
+| `workspace.json` | What is not a fact and changes an answer: which source wins, your choices of meaning, page layouts, proposals, the code that facts were read from, and what teams said of each other's facts |
+| `glossary.ttl`, `catalog.ttl`, `links.sssom.tsv`, `contract.odcs.yaml` | The part that fits each open standard, for other tools. Only if there is something to put in it |
+
+Facts that `onto:scope` limits are named and left out. `--include-restricted` takes them
+too, in `graph.jsonld` only. The addresses, paths and commands your sources are read with are not taken, as
+they can hold what only your team should see: keep your `teialo.toml` and your pack too.
+
+To put it back, name a folder that has no workspace:
+
+```sh
+teialo --root new-workspace restore my-export
+```
+
+The restored workspace gives the same answers. Your team's own pack is in
+`.ontology`, to edit as before, in new files. The other sources say what they said when
+they were exported, and `teialo status` shows that date. To read one again, give
+it the kind and settings it had in `teialo.toml`. The copy they read is in
+`.teialo/`, on this machine only.
+
+[examples/read-export](../examples/read-export/read_export.py) reads an export in Python, without Teialo.
+
+For one file at a time:
+
 ```sh
 teialo export --out ontology.jsonld                # everything you have synced
 teialo export --out concepts.jsonld --source repo  # one source

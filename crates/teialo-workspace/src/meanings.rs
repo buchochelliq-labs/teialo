@@ -38,6 +38,7 @@ use crate::workspace::{Result, Workspace, WorkspaceError};
 
 /// The file in the pack that [`choose`] writes.
 pub const FILE: &str = "meanings.yaml";
+pub(crate) const ABOUT: &str = "What shared words mean to this team. Written by `teialo meanings use` and `teialo app`; a choice is not a fact.";
 /// Meanings and counters listed one by one; more are counted.
 const MAX_LISTED: usize = 10;
 const DEFINITION_CHARS: usize = 300;
@@ -361,6 +362,6 @@ pub fn choose(workspace: &Workspace, store: &dyn Store, word: &str, meaning: Opt
             }
         }
     }
-    pack::write_file(&path, "What shared words mean to this team. Written by `teialo meanings use` and `teialo app`; a choice is not a fact.", &file)?;
+    pack::write_file(&path, ABOUT, &file)?;
     Ok(path.to_string_lossy().into_owned())
 }

@@ -22,6 +22,7 @@ use crate::workspace::{Result, Workspace, WorkspaceError};
 
 /// The file in the pack that [`save`] writes.
 pub const FILE: &str = "layouts.yaml";
+pub(crate) const ABOUT: &str = "How this team arranges its pages. Written by `teialo app`; layouts never change facts.";
 /// In [`Section::show`]: every fact no other section shows.
 pub const REST: &str = "*";
 const MAX_SECTIONS: usize = 30;
@@ -133,5 +134,5 @@ fn change(workspace: &Workspace, for_type: &str, layout: Option<Layout>) -> Resu
     file.layouts.retain(|l| l.for_type != for_type);
     file.layouts.extend(layout);
     file.layouts.sort_by(|a, b| a.for_type.cmp(&b.for_type));
-    pack::write_file(&path, "How this team arranges its pages. Written by `teialo app`; layouts never change facts.", &file)
+    pack::write_file(&path, ABOUT, &file)
 }

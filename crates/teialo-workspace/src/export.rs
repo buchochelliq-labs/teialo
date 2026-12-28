@@ -18,7 +18,7 @@ use std::io::Write;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use teialo_core::canonical::Instant;
-use teialo_core::{Authority, Claim, Object, Record, vocab};
+use teialo_core::{Authority, Claim, Object, Provenance, Record, Validity, vocab};
 use teialo_store::{SourceState, Store};
 
 use crate::rdf::{is_iri, nested};
@@ -234,41 +234,45 @@ impl Writer {
     }
 
     fn source(&self, state: &SourceState) -> Map<String, Value> {
+        let SourceState { source_id, kind, layer, version, synced_at, record_count: _ } = state;
         let mut node = Map::from_iter([
-            ("@id".to_string(), json!(format!("source:{}", encode(&state.source_id)))),
+            ("@id".to_string(), json!(format!("source:{}", encode(source_id)))),
             ("@type".to_string(), json!(["teialo:Source", "prov:Entity"])),
-            ("teialo:kind".to_string(), json!(state.kind)),
-            ("teialo:layer".to_string(), json!(state.layer)),
-            ("prov:generatedAtTime".to_string(), moment(&state.synced_at)),
+            ("teialo:kind".to_string(), json!(kind)),
+            ("teialo:layer".to_string(), json!(layer)),
+            ("prov:generatedAtTime".to_string(), moment(synced_at)),
         ]);
-        node.extend(state.version.as_ref().map(|version| ("teialo:version".to_string(), json!(version))));
+        node.extend(version.as_ref().map(|version| ("teialo:version".to_string(), json!(version))));
         node
     }
 
     /// The fact as its source gave it.
     fn statement(&self, record: &Record) -> Map<String, Value> {
+        // Each named, so that a new one cannot be forgotten: see `crate::takeout`.
         let Record { claim, provenance } = record;
+        let Claim { subject, predicate, object, qualifiers, valid: Validity { from, until } } = claim;
+        let Provenance { source_id: _, layer: _, authority, locator, source_version, retrieved_at, rationale, attributed_to, derived_from } = provenance;
         let mut node = Map::from_iter([
             ("@id".to_string(), json!(format!("claim:{}", encode(&claim.id())))),
             ("@type".to_string(), json!("rdf:Statement")),
-            ("rdf:subject".to_string(), json!({ "@id": self.iri(&claim.subject) })),
-            ("rdf:predicate".to_string(), json!({ "@id": self.iri(&claim.predicate) })),
-            ("rdf:object".to_string(), self.object(&claim.object)),
-            ("teialo:authority".to_string(), json!(provenance.authority)),
+            ("rdf:subject".to_string(), json!({ "@id": self.iri(subject) })),
+            ("rdf:predicate".to_string(), json!({ "@id": self.iri(predicate) })),
+            ("rdf:object".to_string(), self.object(object)),
+            ("teialo:authority".to_string(), json!(authority)),
         ]);
         let mut add = |name: &str, value: Option<Value>| node.extend(value.map(|value| (name.to_string(), value)));
-        add("teialo:qualifiers", (!claim.qualifiers.is_empty()).then(|| json_literal(&json!(claim.qualifiers))));
-        add("teialo:valid_from", claim.valid.from.as_deref().map(moment));
-        add("teialo:valid_until", claim.valid.until.as_deref().map(moment));
-        add("teialo:locator", provenance.locator.as_ref().map(|v| json!(v)));
-        add("teialo:source_version", provenance.source_version.as_ref().map(|v| json!(v)));
-        add("teialo:retrieved_at", provenance.retrieved_at.as_deref().map(moment));
-        add("teialo:rationale", provenance.rationale.as_ref().map(|v| json!(v)));
+        add("teialo:qualifiers", (!qualifiers.is_empty()).then(|| json_literal(&json!(qualifiers))));
+        add("teialo:valid_from", from.as_deref().map(moment));
+        add("teialo:valid_until", until.as_deref().map(moment));
+        add("teialo:locator", locator.as_ref().map(|v| json!(v)));
+        add("teialo:source_version", source_version.as_ref().map(|v| json!(v)));
+        add("teialo:retrieved_at", retrieved_at.as_deref().map(moment));
+        add("teialo:rationale", rationale.as_ref().map(|v| json!(v)));
         add(
             "prov:wasAttributedTo",
-            provenance.attributed_to.as_ref().map(|name| json!({ "@id": format!("agent:{}", encode(name)), "@type": "prov:Agent", "rdfs:label": name })),
+            attributed_to.as_ref().map(|name| json!({ "@id": format!("agent:{}", encode(name)), "@type": "prov:Agent", "rdfs:label": name })),
         );
-        let derived: Vec<Value> = provenance.derived_from.iter().map(|id| json!({ "@id": format!("claim:{}", encode(id)) })).collect();
+        let derived: Vec<Value> = derived_from.iter().map(|id| json!({ "@id": format!("claim:{}", encode(id)) })).collect();
         add("prov:wasDerivedFrom", (!derived.is_empty()).then(|| json!(derived)));
         node
     }
@@ -428,6 +432,150 @@ pub(crate) fn jsonld(workspace: &Workspace, store: &dyn Store, request: &ExportR
     }
     writeln!(out, "\n]}}")?;
     Ok(report)
+}
+
+/// `1 fact`, `2 facts`.
+pub(crate) fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// What an export in `standard` could not say, a sentence each.
+pub(crate) struct Lost<'a> {
+    pub standard: &'a str,
+    pub conflicts: &'a [crate::rdf::LeftOut],
+    pub own_words: &'a BTreeMap<String, usize>,
+    pub plainer: usize,
+    pub not_now: usize,
+    pub proposals: usize,
+}
+
+/// `grain 2, has_column 1`
+pub(crate) fn by_word(words: &BTreeMap<String, usize>) -> String {
+    words.iter().map(|(p, n)| format!("{} {n}", crate::compact::predicate(p))).collect::<Vec<_>>().join(", ")
+}
+
+impl Lost<'_> {
+    pub fn sentences(&self) -> Vec<String> {
+        let (standard, facts) = (self.standard, |n| count(n, "fact"));
+        let mut out = Vec::new();
+        for c in self.conflicts {
+            let said = c.written.as_ref().map_or("neither side is written".to_string(), |w| format!("`{w}` is written"));
+            let others: Vec<String> = c.left_out.iter().map(|v| format!("`{v}`")).collect();
+            out.push(format!("sources disagree on {} of {}: {said}, without {}.", crate::compact::predicate(&c.predicate), c.id, others.join(" or ")));
+        }
+        if !self.own_words.is_empty() {
+            out.push(format!("{standard} has no word for {}: written in your own, which other tools may pass over.", by_word(self.own_words)));
+        }
+        if self.plainer > 0 {
+            out.push(format!("wrote {} without their dates or details, which {standard} has no place for.", facts(self.plainer)));
+        }
+        if self.not_now > 0 {
+            out.push(format!("left out {} that have ended or not begun.", facts(self.not_now)));
+        }
+        if self.proposals > 0 {
+            out.push(format!("left out {} nobody has accepted yet.", facts(self.proposals)));
+        }
+        out
+    }
+}
+
+// ---- Reading it back ----
+
+/// The sources and records of a file that [`jsonld`] wrote, from its statements.
+/// It reads the file as Teialo writes it, not any JSON-LD: a program that
+/// writes the same graph in another form is for a source kind to read.
+pub(crate) fn read(text: &str) -> std::result::Result<BTreeMap<String, (SourceState, Vec<Record>)>, String> {
+    let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let not_ours = || "it is not a JSON-LD file that Teialo wrote".to_string();
+    let prefix = |name: &str| file["@context"].get(name);
+    let base = prefix("id").and_then(|p| p["@id"].as_str()).ok_or_else(not_ours)?;
+    let under = |path: &str| prefix(path).and_then(|p| p["@id"].as_str()) == Some(&format!("{base}{path}/"));
+    let same = |name: &str, iri: &str| prefix(name).and_then(Value::as_str) == Some(iri);
+    if !(same("teialo", NS) && same("rdf", RDF) && same("xsd", XSD) && under("source") && under("claim") && under("agent")) {
+        return Err(not_ours());
+    }
+    let mut out = BTreeMap::new();
+    for graph in file["@graph"].as_array().ok_or_else(not_ours)? {
+        let id = named(graph, "source:").ok_or_else(not_ours)?;
+        let problem = |what: String| format!("source `{id}`: {what}");
+        let layer = serde_json::from_value(graph["teialo:layer"].clone()).map_err(|e| problem(e.to_string()))?;
+        let mut records = Vec::new();
+        for node in graph["@graph"].as_array().ok_or_else(not_ours)?.iter().filter(|n| n["@type"] == "rdf:Statement") {
+            let record = statement(node, &id, layer).ok_or_else(|| problem(format!("cannot read the statement {}", node["@id"])))?;
+            // The id is made from what the fact says, so this finds one that was changed.
+            if named(node, "claim:").as_deref() != Some(&record.claim.id()) {
+                return Err(problem(format!("the statement {} was changed after it was exported", node["@id"])));
+            }
+            records.push(record);
+        }
+        let state = SourceState {
+            source_id: id.clone(),
+            kind: plain_text(&graph["teialo:kind"]).ok_or_else(not_ours)?,
+            layer,
+            version: plain_text(&graph["teialo:version"]),
+            synced_at: plain_text(&graph["prov:generatedAtTime"]).ok_or_else(not_ours)?,
+            record_count: records.len(),
+        };
+        if out.insert(id.clone(), (state, records)).is_some() {
+            return Err(format!("source `{id}` is in it twice"));
+        }
+    }
+    Ok(out)
+}
+
+/// What a node's `@id` names, under a prefix.
+fn named(node: &Value, prefix: &str) -> Option<String> {
+    id_under(prefix, node["@id"].as_str()?)
+}
+
+/// A text or a date, whether or not it was given a type.
+fn plain_text(value: &Value) -> Option<String> {
+    value.as_str().or_else(|| value["@value"].as_str()).map(str::to_string)
+}
+
+fn statement(node: &Value, source: &str, layer: teialo_core::Layer) -> Option<Record> {
+    let id = |node: &Value| {
+        let iri = node["@id"].as_str()?;
+        match iri.strip_prefix("teialo:") {
+            Some(_) => id_under("teialo:", iri).map(|term| format!("onto:{term}")),
+            None if iri.starts_with("id:") => id_under("id:", iri),
+            None => Some(iri.to_string()),
+        }
+    };
+    let text = |name: &str| match node.get(name) {
+        None => Some(None),
+        Some(value) => plain_text(value).map(Some),
+    };
+    let object = &node["rdf:object"];
+    let object = match object.get("@value").and_then(Value::as_str) {
+        Some(value) => Object::Literal(serde_json::from_str(value).ok()?),
+        None if object.is_string() => Object::Literal(object.clone()),
+        None => Object::Entity(id(object)?),
+    };
+    let derived = node.get("prov:wasDerivedFrom").and_then(Value::as_array);
+    Some(Record {
+        claim: Claim {
+            subject: id(&node["rdf:subject"])?,
+            predicate: id(&node["rdf:predicate"])?,
+            object,
+            qualifiers: text("teialo:qualifiers")?.map_or(Some(BTreeMap::new()), |q| serde_json::from_str(&q).ok())?,
+            valid: Validity { from: text("teialo:valid_from")?, until: text("teialo:valid_until")? },
+        },
+        provenance: Provenance {
+            source_id: source.to_string(),
+            layer,
+            authority: serde_json::from_value(node["teialo:authority"].clone()).ok()?,
+            locator: text("teialo:locator")?,
+            source_version: text("teialo:source_version")?,
+            retrieved_at: text("teialo:retrieved_at")?,
+            rationale: text("teialo:rationale")?,
+            attributed_to: match node.get("prov:wasAttributedTo") {
+                Some(agent) => Some(named(agent, "agent:")?),
+                None => None,
+            },
+            derived_from: derived.into_iter().flatten().map(|d| named(d, "claim:")).collect::<Option<_>>()?,
+        },
+    })
 }
 
 #[cfg(test)]
