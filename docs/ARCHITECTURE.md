@@ -34,7 +34,7 @@ Record      = Claim + Provenance
 - Schema is itself claims: `onto:type`, `onto:label`, `onto:definition`,
   `onto:alias`, `onto:cardinality`, `onto:range`, `onto:subtype_of`.
 - A type or predicate can name the standard term it is a case of
-  (`maps_to: skos:broader`). Only exports and the `skos` source use it: Teialo keeps its
+  (`maps_to: skos:broader`). Only exports and the `skos` and `dcat` sources use it: Teialo keeps its
   own store, with no RDF stack. [VOCABULARY.md](VOCABULARY.md) specifies both.
 
 ## Resolution
@@ -264,6 +264,7 @@ trait Source { fn info(&self) -> SourceInfo; fn fetch(&self, cursor: Option<&str
 | `pack` | A directory of YAML in the repository (`.ontology/`). Committed files default to `reviewed`. |
 | `wiki` | A markdown wiki: an llm-wiki topic (its compiled `wiki/` articles, not `raw/`), an Obsidian vault or `docs/`. Each article is a `Document` whose claims are about the article itself, so it cannot conflict with or override a team fact. Links and tags that name an entity become `about`, links to other articles `links_to`. Claims carry the source's authority (`inferred` by default). Synced after the other sources, so links match what they hold. Not in the digest. |
 | `skos` | A business glossary in a SKOS file (Turtle or JSON-LD), in the words the packs map with `maps_to`. A term's id is its address, so names that are alike never merge two terms. Nothing the file points to is fetched. Synced after the packs. Behind the `skos` feature, which brings the only RDF parsers; writing SKOS needs none. |
+| `dcat` | A data catalog in a DCAT 3 file, read as `skos` reads a glossary, by the same code. A thing the file gives no address is one text where a pack has a word for that (`publisher`, `available_at`), and is otherwise counted in what sync says. Behind the `dcat` feature. |
 | `sssom` | Links between terms of different glossaries, from an [SSSOM](VOCABULARY.md#links-as-sssom) table, with who made each and why. A link that a tool made and no person reviewed is `inferred`. Synced after the packs. Needs no feature: it is a table, not RDF. |
 | `borrowed` | Another team's facts, from a file they published. Its id is `team/source`, and no other kind may have a `/`, so a team's facts are never taken for another's. See [below](#facts-between-teams). |
 | `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. Its `role` says whether its facts are the team's, structure or background. |

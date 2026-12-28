@@ -124,6 +124,17 @@ def test_a_glossary_goes_out_as_skos():
     assert (report["terms"], report["own_words"]) == (1, {"owner": 1})
 
 
+def test_a_catalog_goes_out_as_dcat():
+    schema = """
+types: [{ id: Table, maps_to: 'dcat:Dataset' }]
+predicates: [{ id: at, range: literal, maps_to: 'dcat:distribution' }]
+entities: [{ id: trips, type: Table, label: Trips, properties: { at: 'https://data.example/trips' } }]
+"""
+    text, report = teialo.Graph([teialo.Pack("words", yaml=schema)]).export_dcat(base="https://firm.example/")
+    assert "dcat:distribution [ a dcat:Distribution ; dcat:accessURL <https://data.example/trips> ]" in text
+    assert (report["datasets"], report["catalogs"], report["own_words"]) == (1, 0, {})
+
+
 def test_a_pack_can_be_a_directory(tmp_path):
     (tmp_path / "schema.yaml").write_text(PACK)
     cases = teialo.Graph([firm(), teialo.Pack("legal-case", path=tmp_path)])

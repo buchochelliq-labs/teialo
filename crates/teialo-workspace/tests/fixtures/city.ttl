@@ -1,0 +1,71 @@
+# A data catalog as a data portal would write it: a catalog in a catalog, links
+# from either side, distributions and publishers with and without an address, and
+# words that no pack has.
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix vcard: <http://www.w3.org/2006/vcard/ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix city: <https://data.city.example/> .
+
+city:catalog a dcat:Catalog ;
+    dct:title "City data"@en , "Stadtdaten"@de ;
+    dct:description "All data the city shares."@en ;
+    dct:publisher city:office ;
+    foaf:homepage city:home ;
+    dcat:themeTaxonomy city:themes ;
+    dcat:catalog city:transport ;
+    dcat:dataset city:budget ;
+    dcat:service city:api .
+
+city:transport a dcat:Catalog ;
+    dct:title "Transport data"@en ;
+    dct:description "From the transport department."@en ;
+    dct:publisher [ a foaf:Organization ; foaf:name "Transport department" ] ;
+    dcat:dataset city:trips .
+
+city:office a foaf:Organization ; foaf:name "Open data office"@en .
+
+city:budget a dcat:Dataset ;
+    dct:title "Budget"@en ;
+    dct:description "What the city plans to spend."@en ;
+    dct:issued "2025-12-05"^^xsd:date ;
+    dct:publisher [ a foaf:Agent ; foaf:name "Treasury"@en ] ;
+    dcat:keyword "money"@en , "Geld"@de , "spending"@en ;
+    dcat:theme city:finance , <https://finance.example.com/terms#revenue> ;
+    dcat:contactPoint [ a vcard:Kind ; vcard:hasEmail <mailto:budget@city.example> ] ;
+    dct:temporal [ dcat:startDate "2026-01-01"^^xsd:date ] ;
+    dct:license <https://creativecommons.org/licenses/by/4.0/> ;
+    dcat:distribution city:budget-csv , [ a dcat:Distribution ; dcat:accessURL <https://data.city.example/budget> ] .
+
+city:budget-csv a dcat:Distribution ;
+    dct:title "Budget as CSV"@en ;
+    dcat:accessURL <https://data.city.example/files/budget.csv> ;
+    dcat:downloadURL <https://data.city.example/files/budget.csv> ;
+    dcat:mediaType <https://www.iana.org/assignments/media-types/text/csv> ;
+    dcat:byteSize "5120"^^xsd:nonNegativeInteger ;
+    dct:modified "2026-02-01T09:00:00Z"^^xsd:dateTime .
+
+city:trips a dcat:Dataset ;
+    dct:title "Trips"@en ;
+    dct:description "Every bus trip."@en ;
+    dct:hasPart city:stops ;
+    dcat:distribution [ a dcat:Distribution ; dcat:downloadURL <https://data.city.example/files/trips.parquet> ] ,
+        [ a dcat:Distribution ; dcat:accessService city:api ] .
+
+city:stops a dcat:Dataset ;
+    dct:title "Stops"@en ;
+    dct:description "Where buses stop."@en .
+
+city:api a dcat:DataService ;
+    dct:title "City API"@en ;
+    dcat:endpointURL <https://api.city.example/v1> ;
+    dcat:servesDataset city:budget .
+
+city:entry a dcat:CatalogRecord ;
+    dct:modified "2026-02-02"^^xsd:date ;
+    foaf:primaryTopic city:budget .
+
+city:themes a skos:ConceptScheme ; skos:prefLabel "Themes"@en .
+city:finance a skos:Concept ; skos:prefLabel "Public finance"@en ; skos:inScheme city:themes .

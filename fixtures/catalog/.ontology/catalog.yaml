@@ -3,7 +3,7 @@ entities:
     type: Catalog
     label: Company data catalog
     definition: The data any team may ask to use.
-    properties: { owned_by: Data governance }
+    properties: { owned_by: Data governance, publisher: Data governance }
 
   - id: dataset:sales
     type: Dataset

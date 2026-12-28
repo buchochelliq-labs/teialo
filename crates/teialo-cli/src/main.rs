@@ -12,7 +12,8 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_workspace::graph::{Acceptance, ExportRequest, LinkKind, SearchRequest, SkosReport, SssomReport};
+use teialo_workspace::graph::{Acceptance, ExportRequest, LinkKind, SearchRequest, SssomReport};
+use teialo_workspace::skos::LeftOut;
 use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace, compact};
 
 #[derive(Parser)]
@@ -213,6 +214,10 @@ enum ExportFormat {
     /// Your glossary alone, for glossary and catalog tools: SKOS in Turtle.
     /// Says what SKOS has no way to say.
     Skos,
+    /// Your data catalogs and datasets, for data portals and catalog tools: DCAT 3
+    /// in Turtle, with each catalog you read as one of its own inside.
+    /// Says what DCAT has no way to say.
+    Dcat,
     /// The links between terms of different glossaries, with who made them and
     /// why: SSSOM as a table.
     Sssom,
@@ -609,20 +614,30 @@ fn review(graph: Graph, by: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// What a SKOS export could not say, one line each.
-fn lost(report: &SkosReport) {
+/// What an export in `standard` could not say, one line each.
+struct Lost<'a> {
+    standard: &'a str,
+    conflicts: &'a [LeftOut],
+    own_words: &'a BTreeMap<String, usize>,
+    plainer: usize,
+    not_now: usize,
+    proposals: usize,
+}
+
+fn lost(report: &Lost) {
     let facts = |n: usize| format!("{n} fact{}", if n == 1 { "" } else { "s" });
-    for c in &report.conflicts {
+    let standard = report.standard;
+    for c in report.conflicts {
         let said = c.written.as_ref().map_or("neither side is written".to_string(), |w| format!("`{w}` is written"));
         let others: Vec<String> = c.left_out.iter().map(|v| format!("`{v}`")).collect();
         ui::warning(&format!("sources disagree on {} of {}: {said}, without {}.", compact::predicate(&c.predicate), c.id, others.join(" or ")));
     }
     if !report.own_words.is_empty() {
         let words: Vec<String> = report.own_words.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
-        ui::warning(&format!("SKOS has no word for {}: written in your own, which other tools may pass over.", words.join(", ")));
+        ui::warning(&format!("{standard} has no word for {}: written in your own, which other tools may pass over.", words.join(", ")));
     }
     if report.plainer > 0 {
-        ui::warning(&format!("wrote {} without their dates or details, which SKOS has no place for.", facts(report.plainer)));
+        ui::warning(&format!("wrote {} without their dates or details, which {standard} has no place for.", facts(report.plainer)));
     }
     if report.not_now > 0 {
         ui::warning(&format!("left out {} that have ended or not begun.", facts(report.not_now)));
@@ -672,9 +687,44 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
             if report.terms == 0 {
                 bail!("there are no terms to export: no type that maps to `skos:Concept` has any (the catalog-glossary and data-modelling packs map theirs)");
             }
-            lost(&report);
+            lost(&Lost {
+                standard: "SKOS",
+                conflicts: &report.conflicts,
+                own_words: &report.own_words,
+                plainer: report.plainer,
+                not_now: report.not_now,
+                proposals: report.proposals,
+            });
             let glossary = BTreeMap::from([("terms".to_string(), report.terms), ("glossaries".to_string(), report.glossaries)]);
             (report.withheld, report.facts, (ui::counted(&glossary), glossary))
+        }
+        ExportFormat::Dcat => {
+            let report = graph.export_dcat(&request, &mut text)?;
+            if report.catalogs + report.datasets == 0 {
+                bail!(
+                    "there are no datasets to export: no type that maps to `dcat:Dataset` or `dcat:Catalog` has any (the catalog-glossary and data-modelling packs map theirs)"
+                );
+            }
+            lost(&Lost {
+                standard: "DCAT",
+                conflicts: &report.conflicts,
+                own_words: &report.own_words,
+                plainer: report.plainer,
+                not_now: report.not_now,
+                proposals: report.proposals,
+            });
+            if !report.not_described.is_empty() {
+                let links: Vec<String> = report.not_described.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
+                ui::warning(&format!(
+                    "left out links to what is not in the file, such as columns: {}. DCAT describes datasets, not what is inside them.",
+                    links.join(", ")
+                ));
+            }
+            if report.other_terms > 0 {
+                ui::warning(&format!("left out {} that no dataset uses: `--format skos` writes your whole glossary.", add::count(report.other_terms, "term")));
+            }
+            let catalog = BTreeMap::from([("catalogs".to_string(), report.catalogs), ("datasets".to_string(), report.datasets)]);
+            (report.withheld, report.facts, (ui::counted(&catalog), catalog))
         }
         ExportFormat::Sssom => {
             let report = graph.export_sssom(&request, &mut text)?;
@@ -705,6 +755,9 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
         ExportFormat::Jsonld => "It holds what was synced with your own access, and reviewers' names: share it only with people who may see both.",
         ExportFormat::Skos => {
             "It holds what was synced with your own access: share it only with people who may see that. SKOS cannot say who stated a fact or how sure they are; `--format jsonld` keeps that."
+        }
+        ExportFormat::Dcat => {
+            "It holds what was synced with your own access, and names your sources: share it only with people who may see both. DCAT cannot say how sure a source is; `--format jsonld` keeps that."
         }
         ExportFormat::Sssom => "It names who made and reviewed each link: share it only with people who may see that.",
     });

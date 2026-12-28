@@ -471,6 +471,18 @@ impl Graph {
         Ok((text, answer(py, &report)?))
     }
 
+    /// The catalogs and datasets as DCAT 3 in Turtle, and what DCAT has no way
+    /// to say. Facts that a scope limits are left out.
+    #[pyo3(signature = (*, sources=None, base=None))]
+    fn export_dcat<'py>(&self, py: Python<'py>, sources: Option<Vec<String>>, base: Option<String>) -> PyResult<(String, Bound<'py, PyAny>)> {
+        let (text, report) = self.ask(py, move |graph| {
+            let mut out = Vec::new();
+            let report = graph.export_dcat(&ExportRequest { sources, base }, &mut out)?;
+            Ok((String::from_utf8(out).expect("Turtle is UTF-8"), report))
+        })?;
+        Ok((text, answer(py, &report)?))
+    }
+
     /// The links between terms of different glossaries as SSSOM, a table with
     /// tabs, and what was left out.
     #[pyo3(signature = (*, sources=None, base=None))]

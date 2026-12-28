@@ -14,13 +14,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::export::STANDARDS;
-
-#[cfg(feature = "skos")]
-pub(crate) mod read;
-pub(crate) mod write;
-
-const SKOS: &str = "http://www.w3.org/2004/02/skos/core#";
+pub use crate::rdf::LeftOut;
 
 /// What a SKOS export holds, and what SKOS has no way to say.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -42,20 +36,4 @@ pub struct SkosReport {
     pub proposals: usize,
     /// Facts left out because `onto:scope` limits who may read them.
     pub withheld: usize,
-}
-
-/// A disagreement in a SKOS export.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct LeftOut {
-    pub id: String,
-    pub predicate: String,
-    /// The value written, if any.
-    pub written: Option<String>,
-    pub left_out: Vec<String>,
-}
-
-/// `skos:broader` for its address, if it is a standard's.
-fn short(iri: &str) -> String {
-    let standard = STANDARDS.iter().find_map(|(prefix, ns)| Some((prefix, iri.strip_prefix(ns)?)));
-    standard.map_or_else(|| iri.to_string(), |(prefix, name)| format!("{prefix}:{name}"))
 }

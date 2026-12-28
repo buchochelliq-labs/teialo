@@ -23,4 +23,4 @@ serde.workspace = true
 serde_json.workspace = true
 teialo-core.workspace = true
 teialo-store = { workspace = true, features = ["sqlite"] }
-teialo-workspace = { workspace = true, features = ["skos", "sqlite"] }
+teialo-workspace = { workspace = true, features = ["dcat", "skos", "sqlite"] }

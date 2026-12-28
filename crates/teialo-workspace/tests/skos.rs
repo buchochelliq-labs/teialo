@@ -113,6 +113,7 @@ fn a_glossary_is_read_in_the_teams_own_words() {
     said(REVENUE, "same_as", "-> https://other.example.com/id/42");
     said(REVENUE, "top_term_of", &format!("-> {glossary}"));
     said(REVENUE, "in_glossary", &format!("-> {glossary}"));
+    said(NET, "http://purl.org/dc/terms/creator", "\"Someone\"");
     said(NET, "refines", &format!("-> {REVENUE}"));
     said(glossary, vocab::TYPE, "-> Glossary");
     said(glossary, vocab::LABEL, "\"Finance glossary\"");
@@ -130,8 +131,9 @@ fn a_glossary_is_read_in_the_teams_own_words() {
     for told in [
         "3 texts in other languages (de 3): this source reads `en`",
         "1 term has no name in `en`",
-        "2 facts about things",
-        "`in_catalog` and `in_dataset` for `dcterms:isPartOf`",
+        "blank nodes): dcterms:source 1",
+        // `in_dataset` is a kind of it, but not for a glossary.
+        "dcterms:isPartOf 1",
         "skos:member 2",
     ] {
         assert!(notes.contains(told), "{told}\n{notes}");

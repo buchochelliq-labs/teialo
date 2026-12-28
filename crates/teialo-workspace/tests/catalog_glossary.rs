@@ -84,7 +84,7 @@ fn the_export_says_it_in_standard_terms() {
         ("concept:net-revenue", &["skos:Concept\"", "skos:prefLabel", "skos:definition", "skos:broader", "skos:inScheme"]),
         ("concept:turnover", &["dcterms:isReplacedBy"]),
         ("catalog:company", &["dcat:Catalog"]),
-        ("dataset:sales", &["dcat:Dataset", "dcat:theme", "dcterms:isPartOf"]),
+        ("dataset:sales", &["dcat:Dataset", "dcat:theme", "dcat:inCatalog", "dcat:Distribution"]),
         ("table:orders", &["dcat:Dataset", "dcterms:isPartOf"]),
     ] {
         terms.iter().for_each(|term| says(id, term));
