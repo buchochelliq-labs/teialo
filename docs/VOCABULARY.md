@@ -167,6 +167,41 @@ A `dcat` source reads it as a `skos` source reads SKOS, and turns the same links
 qualifiers. What an export added under `<base>export/` and `<base>source/` is
 passed over when the same workspace reads it.
 
+## Data contracts as ODCS
+
+`teialo export --format odcs` writes a draft contract in
+[ODCS](https://bitol-io.github.io/open-data-contract-standard/latest/) 3.2.0 as YAML.
+An `odcs` source reads versions 3.0 to 3.2, and later 3.x without what they added. A
+pack says which of its words these are, with the
+[`tables` behaviour](ARCHITECTURE.md#what-a-type-is-for); in the packs here:
+
+| In a contract | Here |
+|---|---|
+| A table in `schema` | `DataAsset`; its id is `table:<contract id>.<name>` unless you have the table already |
+| `properties`, at any depth | `has_column` to an `Attribute`, `<table>#<column>`; one inside another is `outer.inner` |
+| `name`, `businessName`, `synonyms` | label, then aliases |
+| `description` | definition |
+| `physicalName`, with the server's database and schema | `relation`, if there is one server |
+| `physicalType` | `asset_kind` of a table, `data_type` of a column; for a column without one, `logicalType` |
+| `dataGranularityDescription` | `grain` |
+| `primaryKey` with `primaryKeyPosition`, `unique` | `primary_key` and `unique_key`, with `basis: declared` |
+| `relationships` of type `foreignKey` | `references`, with `from_columns`, `to_columns` and, from a custom property, `cardinality` |
+| `team` | `owned_by`: the team's name, or before 3.1 the one person who is `owner` |
+| `authoritativeDefinitions` of type `businessDefinition`, `glossary` or `ontology` | `represents`, where a source has that term |
+| The custom property `teialoId` | the id of the table or column here |
+
+- Where another source says the same of a table or column in other words, it is said once.
+  Case, the usual synonyms of types, and a size only one side gives are no difference.
+- A variable with a default (`${NAME:-value}`) has that value. One without is left out;
+  Teialo never reads it from the environment.
+- All else, such as quality rules, service levels, roles and prices, is left out, and sync
+  counts it by name.
+
+A written contract has neither side of an open disagreement, a team only if every
+table has the same one, and no unique key of several columns, which ODCS cannot say.
+Its relationships name columns as `table.column`, or by id where names are shared or
+have a character ODCS does not allow there.
+
 ## Links as SSSOM
 
 `teialo export --format sssom` writes the links between terms of different glossaries as

@@ -2,8 +2,9 @@
 //!
 //! A [`SourceKind`] turns a `[[source]]` table into a [`ConfiguredSource`],
 //! which opens a [`Source`] at every sync. [`SourceKinds`] holds the kinds a
-//! workspace knows: `pack`, `git`, `wiki`, `command` and `borrowed` by default, `skos` and
-//! `dcat` with the features of those names, and any a host registers. `docs/PLUGINS.md` is the guide for authors.
+//! workspace knows: `pack`, `git`, `wiki`, `command`, `borrowed`, `sssom` and `odcs`
+//! by default, `skos` and `dcat` with the features of those names, and any a host
+//! registers. `docs/PLUGINS.md` is the guide for authors.
 //!
 //! Sync, not the kind, keeps these guarantees for every source:
 //!
@@ -164,6 +165,12 @@ pub trait ConfiguredSource: Send + Sync {
         false
     }
 
+    /// Whether it looks up what the other sources describe, and so is synced
+    /// after those that read the packs' words too.
+    fn after_sources(&self) -> bool {
+        false
+    }
+
     /// Whether each person syncs it with their own access, so that another may
     /// not be allowed to see all of it. It is then not published to other teams
     /// unless the person insists.
@@ -227,6 +234,7 @@ impl Default for SourceKinds {
             kinds.kinds.insert(kind.name.into(), Arc::new(kind));
         }
         kinds.register(crate::sssom::read::SssomKind).expect("no other kind has its name");
+        kinds.register(crate::odcs::read::OdcsKind).expect("no other kind has its name");
         #[cfg(feature = "skos")]
         kinds.register(crate::rdf::read::RdfKind(&crate::rdf::read::SKOS_FILE)).expect("no other kind has its name");
         #[cfg(feature = "dcat")]

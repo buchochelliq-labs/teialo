@@ -121,6 +121,7 @@ A `Page` can carry `notes`: what the person syncing should know, such as what wa
 | `role()` | `Team` | The facts are not the team's own: `Structure` for what another tool serves in full, `Background` for prose about the facts. |
 | `command()` | none | The source runs a program named in its settings. Return the whole command; `open` is then called only once it is trusted. **Teialo cannot see a program you run without saying so.** |
 | `after_vocabulary()` | `false` | It reads what the packs say of types and predicates, such as `maps_to`, and so has to be synced after them. |
+| `after_sources()` | `false` | It looks up what the other sources describe, such as the table a contract is about, and so has to be synced after them. |
 | `own_access()` | `true` | Everyone in the team has it in the repository, so it can be published to other teams without `--own-access`. |
 | `lock_url()` | none | Its version can be pinned in `teialo.lock`. With `--locked`, `open` gets the pinned version. |
 | `pack_dir()` | none | It is a pack directory that accepted proposals can be written to. |

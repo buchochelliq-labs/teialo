@@ -21,6 +21,19 @@ behaviours:
     types: [DataAsset]
     order: 20
     ids: [model., source., seed.]
+    # What a data contract says of a table, in this pack's words.
+    tables:
+      columns: has_column
+      column_type: Attribute
+      data_type: data_type
+      kind: asset_kind
+      relation: relation
+      grain: grain
+      owner: owned_by
+      primary_key: primary_key
+      unique_key: unique_key
+      references: references
+      stands_for: represents
   - section: Standards and decisions
     dir: standards
     types: [ModellingStandard, Decision]

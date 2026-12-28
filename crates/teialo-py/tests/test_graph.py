@@ -379,3 +379,13 @@ entities:
     # A graph in memory has no pack to keep a choice in.
     with pytest.raises(teialo.TeialoError):
         ours.choose_meaning("term:case", "term:claim")
+
+
+def test_tables_become_a_draft_contract():
+    packs = Path(__file__).parents[3]
+    graph = teialo.Graph(
+        [teialo.Pack("words", path=str(packs / "packs/catalog-glossary")), teialo.Pack("team", path=str(packs / "fixtures/catalog/.ontology"), layer="repository")]
+    )
+    text, report = graph.export_odcs(["orders"], base="https://firm.example/")
+    assert "status: draft" in text and "name: net_amount" in text and "name: accounts" not in text
+    assert (report["tables"], report["columns"], report["terms"]) == (1, 2, 2) and report["to_finish"]

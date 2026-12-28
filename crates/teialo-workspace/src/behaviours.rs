@@ -12,7 +12,9 @@
 //! - **meanings**: its entities can be words that teams count differently,
 //!   each meaning an entity of its own (see [`crate::meanings`]);
 //! - **links**: its entities hold terms that can be linked to those of others
-//!   (see [`crate::links`]).
+//!   (see [`crate::links`]);
+//! - **tables**: its entities are tables with columns and keys, which a data
+//!   contract can describe (see [`crate::odcs`]).
 //!
 //! ```yaml
 //! behaviours:
@@ -75,6 +77,44 @@ pub struct Behaviour {
     pub meanings: Option<MeaningOf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub links: Option<LinkedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tables: Option<Tables>,
+}
+
+/// What a pack calls what a data contract says of a table. A pack names those
+/// it has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tables {
+    /// From a table to each of its columns.
+    pub columns: String,
+    /// The type of a column.
+    pub column_type: String,
+    /// A column's type in the database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_type: Option<String>,
+    /// Table, view and so on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The full name to query the table by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relation: Option<String>,
+    /// What one row is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The names of the columns that identify a row, as a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unique_key: Option<String>,
+    /// To another table, with `from_columns` and `to_columns`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<String>,
+    /// From a table or column to the term it stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands_for: Option<String>,
 }
 
 /// The relationships that link a term of one glossary to one of another. A pack
@@ -182,6 +222,8 @@ pub struct Section {
     pub lifecycle: Option<Lifecycle>,
     pub meanings: Option<MeaningOf>,
     pub links: Option<LinkedBy>,
+    /// The type whose entities are tables, and what is said of them.
+    pub tables: Option<(String, Tables)>,
 }
 
 impl Section {
@@ -251,6 +293,7 @@ impl Behaviours {
             let Ok(behaviour) = serde_json::from_value::<Behaviour>(json.clone()) else { continue };
             match sections.iter_mut().find(|s| s.title == behaviour.section) {
                 Some(section) => {
+                    section.tables = section.tables.take().or(behaviour.tables.map(|t| (id.clone(), t)));
                     section.types.insert(id);
                     section.order = section.order.min(behaviour.order);
                     section.ids.extend(behaviour.ids.into_iter().filter(|p| !section.ids.contains(p)).collect::<Vec<_>>());
@@ -267,6 +310,7 @@ impl Behaviours {
                     dir: slug(behaviour.dir.as_deref().unwrap_or(&behaviour.section)),
                     title: behaviour.section,
                     order: behaviour.order,
+                    tables: behaviour.tables.map(|t| (id.clone(), t)),
                     types: BTreeSet::from([id]),
                     ids: behaviour.ids,
                     parts: behaviour.parts,
@@ -387,6 +431,12 @@ impl Behaviours {
     /// The relationships that link the terms of different glossaries.
     pub fn links(&self) -> impl Iterator<Item = &LinkedBy> {
         self.sections.iter().filter_map(|s| s.links.as_ref())
+    }
+
+    /// The type whose entities are tables, and what the pack calls what is
+    /// said of them.
+    pub fn tables(&self) -> Option<&(String, Tables)> {
+        self.sections.iter().find_map(|s| s.tables.as_ref())
     }
 
     /// The glossary an entity of these types is a term of, if any.

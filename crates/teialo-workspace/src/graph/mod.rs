@@ -71,6 +71,7 @@ use crate::issues::{self, Scope};
 use crate::links::{self, Links};
 pub use crate::links::{Chain, LinkKind, LinkReview, LinkView, LinkedTerm, Statement, Suggested, Term};
 use crate::meanings::{Meanings, WordMeanings};
+pub use crate::odcs::OdcsReport;
 pub use crate::proposals::{Acceptance, Proposal, ProposalRequest};
 use crate::sharing::{self, Loan, Offer, Publication};
 pub use crate::skos::SkosReport;
@@ -785,6 +786,15 @@ impl Graph {
     pub fn export_dcat(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<DcatReport> {
         let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
         Ok(DcatReport { withheld, ..crate::rdf::write::dcat(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
+    }
+
+    /// Write a start on a data contract to `out`, in ODCS as YAML: see
+    /// [`crate::odcs`]. `about` names tables, or what tables are part of, by id
+    /// or name; with none, it has every table. Facts that `onto:scope` limits
+    /// are left out and counted. The report says what a person has to finish.
+    pub fn export_odcs(&self, request: &ExportRequest, about: &[String], out: &mut dyn std::io::Write) -> Result<OdcsReport> {
+        let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
+        Ok(OdcsReport { withheld, ..crate::odcs::write::contract(&self.shared.workspace, &open, request, about, out).map_err(invalid_request)? })
     }
 
     /// What publishing `source` to the other teams would share, as last synced:

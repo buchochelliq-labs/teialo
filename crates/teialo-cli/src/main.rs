@@ -178,6 +178,10 @@ enum Command {
         /// Only these source ids.
         #[arg(long = "source")]
         only: Vec<String>,
+        /// With `--format odcs`, the tables to describe: a table, or a dataset
+        /// for all of its tables, by id or name. Repeatable; by default every table.
+        #[arg(long)]
+        about: Vec<String>,
         /// Write here instead of standard output.
         #[arg(long)]
         out: Option<PathBuf>,
@@ -221,6 +225,10 @@ enum ExportFormat {
     /// The links between terms of different glossaries, with who made them and
     /// why: SSSOM as a table.
     Sssom,
+    /// A start on a data contract, for a person to finish: ODCS as YAML, with
+    /// tables, columns, keys and the terms they stand for. Choose the tables
+    /// with `--about`.
+    Odcs,
 }
 
 #[derive(Subcommand)]
@@ -672,7 +680,10 @@ fn lost_links(report: &SssomReport) {
 }
 
 /// `teialo export`: the file, then what is in it and what is not.
-fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<PathBuf>) -> Result<()> {
+fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, about: &[String], out: Option<PathBuf>) -> Result<()> {
+    if !about.is_empty() && !matches!(format, ExportFormat::Odcs) {
+        bail!("--about works with --format odcs");
+    }
     let request = ExportRequest { sources: (!only.is_empty()).then_some(only), base: None };
     // Whole before it is written: a request that fails leaves the old file.
     let mut text = Vec::new();
@@ -738,6 +749,30 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
             let links = BTreeMap::from([("links".to_string(), report.links)]);
             (report.withheld, report.links, (ui::counted(&links), links))
         }
+        ExportFormat::Odcs => {
+            let report = graph.export_odcs(&request, about, &mut text)?;
+            if report.tables == 0 {
+                bail!("there are no tables to write a contract about: no source here describes any");
+            }
+            lost(&Lost {
+                standard: "ODCS",
+                conflicts: &report.conflicts,
+                own_words: &BTreeMap::new(),
+                plainer: 0,
+                not_now: report.not_now,
+                proposals: report.proposals,
+            });
+            if !report.not_described.is_empty() {
+                let words: Vec<String> = report.not_described.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
+                ui::warning(&format!(
+                    "left out what a contract has no place for, what not all of its tables share, or what leads to a table that is not in it: {}.",
+                    words.join(", ")
+                ));
+            }
+            ui::warning(&format!("this is a start, not a contract. Still to add by a person: {}.", report.to_finish.join("; ")));
+            let held = BTreeMap::from([("tables", report.tables), ("columns", report.columns), ("term links", report.terms)].map(|(k, n)| (k.to_string(), n)));
+            (report.withheld, report.tables, (ui::counted(&held), held))
+        }
     };
     if withheld > 0 {
         ui::warning(&format!("left out {}: `onto:scope` limits who may read them.", facts(withheld)));
@@ -752,7 +787,11 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
         Some(console) => console.print(&table.0),
         None => table.1.iter().for_each(|(id, n)| println!("exported {id:<16} {n:>6}")),
     }
-    let what = if matches!(format, ExportFormat::Sssom) { add::count(total, "link") } else { facts(total) };
+    let what = match format {
+        ExportFormat::Sssom => add::count(total, "link"),
+        ExportFormat::Odcs => format!("a draft contract for {}", add::count(total, "table")),
+        _ => facts(total),
+    };
     done(&format!("Wrote {what} to {}.", path.display()));
     note(match format {
         ExportFormat::Jsonld => "It holds what was synced with your own access, and reviewers' names: share it only with people who may see both.",
@@ -763,6 +802,9 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
             "It holds what was synced with your own access, and names your sources: share it only with people who may see both. DCAT cannot say how sure a source is; `--format jsonld` keeps that."
         }
         ExportFormat::Sssom => "It names who made and reviewed each link: share it only with people who may see that.",
+        ExportFormat::Odcs => {
+            "It holds what was synced with your own access: share it only with people who may see that. A contract that is a draft is not read back as fact."
+        }
     });
     if graph.workspace().config.export.base.is_none() {
         note("Its names mean nothing outside this workspace. To publish it, set `base` under [export] in teialo.toml to an address your team controls.");
@@ -993,7 +1035,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Command::Export { format, only, out } => export(&graph, format, only, out)?,
+        Command::Export { format, only, about, out } => export(&graph, format, only, &about, out)?,
         Command::Init { .. } | Command::App { .. } | Command::Mcp => unreachable!("handled above"),
     }
     Ok(ExitCode::SUCCESS)
