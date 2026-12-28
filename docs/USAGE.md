@@ -421,6 +421,63 @@ Set `base` under `[export]` first, ending in `/`: some tools ignore what
 follows a `#` in an address, and would take all your terms for one. With the
 same base, a glossary you edit in another tool comes back under your own ids.
 
+### Linking terms of different glossaries
+
+Finance and sales can each have a Revenue. Teialo merges nothing: each keeps its own
+definition and source, and a link says how one stands to the other. Ask about one,
+and the answer shows the linked one too, with where it came from and who linked them.
+
+```sh
+teialo links suggest                       # terms of different glossaries that share a name
+teialo proposals review                    # both side by side; you decide
+teialo links                               # every link, the broken ones first
+teialo export --format sssom --out links.sssom.tsv
+```
+
+| Link | Say it when |
+|---|---|
+| `same as` | they mean exactly the same. This carries over: if A is the same as B, and B as C, then A is the same as C |
+| `close to` | they are alike, and not the same |
+| `broader elsewhere`, `narrower elsewhere` | the other one is broader, or narrower |
+| `related elsewhere` | they are related in some other way |
+
+- **A person confirms each link.** A shared name is a reason to look, never a link. Teialo
+  suggests, an agent may propose, and nothing counts until you accept it. You can accept
+  it as another kind (`--as close`). One you reject does not come back.
+- **You see the whole chain first.** Where `same as` would join more than two terms, all of them
+  are shown before you confirm.
+- **Terms you count differently are not the same.** Use
+  [meanings](#words-teams-count-differently) for those; the review warns you.
+- **A link does not vanish.** If the source of a term is removed, its links are marked
+  broken. If a link was only in the source you removed, sync says so.
+
+`teialo app` has the same on its **Review** and **Links** pages. The link kinds come from the
+catalog-glossary pack; [any pack can name its own](ARCHITECTURE.md#links-between-glossaries).
+
+[SSSOM](https://mapping-commons.github.io/sssom/) is an open standard for sharing such links,
+with who made each and why. Teialo writes version 1.0. Set the licence your links are
+under, as the standard asks for one:
+
+```toml
+[export]
+base = "https://data.example.com/ontology/"
+license = "https://creativecommons.org/licenses/by/4.0/"
+```
+
+To read links that others made, add their file:
+
+```toml
+[[source]]
+id = "group-links"
+layer = "central"
+kind = "sssom"
+path = "glossaries/links.sssom.tsv"
+# metadata = "glossaries/links.sssom.yml"   # if it is in a file of its own
+```
+
+A link that a tool made and nobody reviewed is shown as not confirmed, and does not
+carry over. Sync says what it could not keep.
+
 ## Words teams count differently
 
 If finance counts buyers as customers and support counts account holders, record

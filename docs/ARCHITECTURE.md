@@ -75,6 +75,7 @@ behaviours:
 | `parts: true` | The section for parts of entities (`<entity>#<part>`, such as columns). The wiki lists them on their entity's page under this title. |
 | `glossary` | The overview lists the entities as the terms people use, with their aliases and, given `represented_by`, what stands for them. |
 | `meanings` | An entity can be a word that teams count differently: `{ of: meaning_of, counted_by: counts, default: default_meaning }` names the relationships that say so. See [Words with several meanings](#words-with-several-meanings). |
+| `links` | The entities hold terms that can be linked to those of others: `{ terms_in: in_glossary, same: same_as, close: close_to, broader: …, narrower: …, related: … }` names the relationships that say so. See [Links between glossaries](#links-between-glossaries). |
 | `always_on` | The entities come with every answer (`team_standards`, at most ten), as the digest lists them all. One that the `unless` relationship ties to particular entities is reached through those instead, unless the target is one of `except`. One that another points to with `replaced_by` is left out: the narrower rule replaces the general one, which stays a relationship away. |
 | `lifecycle` | The entities are open or closed, and `targets` relates them to what they affect, with a `valid` range for when. The digest and `ontology_context` list those that are not `closed` and affect an entity now (`known_issues`), never as relationships to follow; closed ones only when asked (`--fixed-issues`, `known_issues: all`), and `ontology_entity` with `as_of` lists those that applied then. `status` names the predicate for the state, `open` the state of one that states none, `words` how to write a state, `details` and `notes` the predicates a line shows. |
 
@@ -133,6 +134,24 @@ Answers carry `meanings` (the one to `use`, why, and each other one with its
 definition and what counts it). When entities in one answer count different
 meanings of a word, `mixed_meanings` says so. It is always included, however
 small the budget. A thing that counts the bare word counts as not saying which.
+
+### Links between glossaries
+
+A link between two terms is a relationship that a pack names in `links`. It
+merges nothing. `linked` in an answer gives each linked term with its own
+definition and source, and who linked them and why. Like meanings, links are read as
+stated and never resolved, from either end.
+
+- `same` carries over, through links that a person stated or accepted. One that
+  is `observed` or `inferred` is shown as unconfirmed, and carries nothing.
+- A suggestion is a proposal. `teialo links suggest` compares names, which needs no
+  model; an agent that has read both definitions can propose one too. An
+  earlier decision is found by the two terms and the kind, whichever end it was said
+  from and whatever the reason given, so a rejected link stays rejected.
+- Accepting a `same` that would join more than two terms needs the ids of all of them
+  (`Acceptance::seen`), and is refused when they are no longer all, so nobody confirms
+  a chain they were not shown.
+- A term that no source describes any more makes its links broken. They stay, marked.
 
 Cardinality comes from `onto:cardinality` claims, then built-ins. Otherwise
 literal-valued predicates are single-valued and relations are multi-valued.
@@ -245,6 +264,7 @@ trait Source { fn info(&self) -> SourceInfo; fn fetch(&self, cursor: Option<&str
 | `pack` | A directory of YAML in the repository (`.ontology/`). Committed files default to `reviewed`. |
 | `wiki` | A markdown wiki: an llm-wiki topic (its compiled `wiki/` articles, not `raw/`), an Obsidian vault or `docs/`. Each article is a `Document` whose claims are about the article itself, so it cannot conflict with or override a team fact. Links and tags that name an entity become `about`, links to other articles `links_to`. Claims carry the source's authority (`inferred` by default). Synced after the other sources, so links match what they hold. Not in the digest. |
 | `skos` | A business glossary in a SKOS file (Turtle or JSON-LD), in the words the packs map with `maps_to`. A term's id is its address, so names that are alike never merge two terms. Nothing the file points to is fetched. Synced after the packs. Behind the `skos` feature, which brings the only RDF parsers; writing SKOS needs none. |
+| `sssom` | Links between terms of different glossaries, from an [SSSOM](VOCABULARY.md#links-as-sssom) table, with who made each and why. A link that a tool made and no person reviewed is `inferred`. Synced after the packs. Needs no feature: it is a table, not RDF. |
 | `borrowed` | Another team's facts, from a file they published. Its id is `team/source`, and no other kind may have a `/`, so a team's facts are never taken for another's. See [below](#facts-between-teams). |
 | `command` | Any provider: a command printing JSON-lines records. It cannot choose its own `source_id` or layer. Its `role` says whether its facts are the team's, structure or background. |
 

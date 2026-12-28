@@ -11,7 +11,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; display: flex; min-height: 100vh; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--page); }
-h1, h2, p, ul { margin: 0; padding: 0; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
 h1 { font-size: 30px; line-height: 1.2; overflow-wrap: anywhere; }
 h2 { font-size: 19px; line-height: 1.3; }
 .skip { position: absolute; left: -999px; }
@@ -44,6 +44,10 @@ tbody th { font-weight: 400; }
 .card { background: var(--pale); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
 .card .value { font-size: 18px; font-weight: 600; }
 .list { list-style: none; } .list li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.term { background: var(--page); border: 1px solid var(--line); font-size: 16px; } .term h3 { font-size: 18px; } .id { font-size: 14px; }
+.pick.down { flex-direction: column; } .pick.down legend { padding-bottom: 4px; } input[type=radio] { width: 20px; min-height: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.chain { border-left: 4px solid var(--warn); padding-left: 14px; } .links { min-width: 620px; } .links th, .links td { width: 25%; font-weight: 400; } .links thead th { font-weight: 700; }
 .meaning { display: flex; flex-direction: column; gap: 4px; }
 .panel { background: var(--pale); border-radius: 8px; padding: 20px; }
 .end-row { align-items: flex-end; } .field.lines { flex: 0 0 170px; }

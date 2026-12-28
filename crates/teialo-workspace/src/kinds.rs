@@ -226,6 +226,7 @@ impl Default for SourceKinds {
         for kind in BUILT_IN {
             kinds.kinds.insert(kind.name.into(), Arc::new(kind));
         }
+        kinds.register(crate::sssom::read::SssomKind).expect("no other kind has its name");
         #[cfg(feature = "skos")]
         kinds.register(crate::skos::read::SkosKind).expect("no other kind has its name");
         kinds

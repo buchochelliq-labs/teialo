@@ -12,7 +12,7 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 use teialo_core::{Authority, Claim, Layer, Object, Page, Provenance, Record, Source, SourceError, SourceInfo, Validity};
 use teialo_workspace::digest::{DigestOptions, DigestStyle};
-use teialo_workspace::graph::{ExportRequest, Grants, Graph as Inner, GraphError};
+use teialo_workspace::graph::{Acceptance, ExportRequest, Grants, Graph as Inner, GraphError, LinkKind};
 use teialo_workspace::pack::{PackSource, PackText};
 use teialo_workspace::{SyncOutcome, Workspace};
 
@@ -471,6 +471,18 @@ impl Graph {
         Ok((text, answer(py, &report)?))
     }
 
+    /// The links between terms of different glossaries as SSSOM, a table with
+    /// tabs, and what was left out.
+    #[pyo3(signature = (*, sources=None, base=None))]
+    fn export_sssom<'py>(&self, py: Python<'py>, sources: Option<Vec<String>>, base: Option<String>) -> PyResult<(String, Bound<'py, PyAny>)> {
+        let (text, report) = self.ask(py, move |graph| {
+            let mut out = Vec::new();
+            let report = graph.export_sssom(&ExportRequest { sources, base }, &mut out)?;
+            Ok((String::from_utf8(out).expect("SSSOM is UTF-8"), report))
+        })?;
+        Ok((text, answer(py, &report)?))
+    }
+
     /// Ask for a fact to be recorded. It is pending until a person accepts it.
     #[pyo3(signature = (subject, predicate, *, rationale, value=None, entity=None, qualifiers=None, valid_from=None, valid_until=None, evidence=None))]
     #[allow(clippy::too_many_arguments)]
@@ -517,16 +529,47 @@ impl Graph {
             dict.set_item("current", proposal.current)?;
             dict.set_item("warnings", proposal.warnings)?;
             dict.set_item("code", answer(py, &proposal.code)?)?;
+            dict.set_item("link", answer(py, &proposal.link)?)?;
             list.append(dict)?;
         }
         Ok(list.into_any())
     }
 
     /// Accept a proposal as `accepted_by`, with the `value` they corrected it
-    /// to, if any. Gives the file it was written to.
-    #[pyo3(signature = (digest, accepted_by, *, value=None))]
-    fn accept_proposal(&self, py: Python<'_>, digest: String, accepted_by: String, value: Option<String>) -> PyResult<String> {
-        self.ask(py, move |graph| graph.accept_corrected(&digest, &accepted_by, value.as_deref()))
+    /// to, if any. For a link between two terms, `link` is what they said it is
+    /// (`same`, `close`, `broader`, `narrower` or `related`), and `seen` the ids
+    /// of every term they were shown that would then mean the same. Gives the
+    /// file it was written to.
+    #[pyo3(signature = (digest, accepted_by, *, value=None, link=None, seen=None))]
+    fn accept_proposal(
+        &self,
+        py: Python<'_>,
+        digest: String,
+        accepted_by: String,
+        value: Option<String>,
+        link: Option<String>,
+        seen: Option<Vec<String>>,
+    ) -> PyResult<String> {
+        let link = link.map(|kind| {
+            LinkKind::ALL
+                .into_iter()
+                .find(|k| serde_json::to_value(k).is_ok_and(|v| v == kind.as_str()))
+                .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("`{kind}` is no kind of link: use same, close, broader, narrower or related")))
+        });
+        let link = link.transpose()?;
+        self.ask(py, move |graph| graph.accept_as(&digest, &accepted_by, &Acceptance { value: value.as_deref(), link, seen: seen.as_deref() }))
+    }
+
+    /// Every link between terms of different glossaries, with who made it and
+    /// why, and whether each term is still described by a source.
+    fn links<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        answer(py, &self.ask(py, |graph| graph.links())?)
+    }
+
+    /// Propose links between terms of different glossaries that share a name,
+    /// for a person to decide. Gives their digests.
+    fn suggest_links(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        Ok(self.ask(py, |graph| graph.suggest_links())?.proposals)
     }
 
     /// The words teams count differently: what each means here, why, and every

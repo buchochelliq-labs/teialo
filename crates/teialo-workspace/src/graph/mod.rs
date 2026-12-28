@@ -67,10 +67,13 @@ pub use crate::evidence::{Basis, Cited, CodeState, Evidence, Excerpt};
 pub use crate::export::{ExportReport, ExportRequest};
 use crate::feedback::{self, By, Fact, Impact, Marks, Target, Verdict, Waiting};
 use crate::issues::{self, Scope};
+use crate::links::{self, Links};
+pub use crate::links::{Chain, LinkKind, LinkReview, LinkView, LinkedTerm, Statement, Suggested, Term};
 use crate::meanings::{Meanings, WordMeanings};
-pub use crate::proposals::{Proposal, ProposalRequest};
+pub use crate::proposals::{Acceptance, Proposal, ProposalRequest};
 use crate::sharing::{self, Loan, Offer, Publication};
 pub use crate::skos::SkosReport;
+pub use crate::sssom::SssomReport;
 use crate::workspace::{HostSource, SyncOptions, SyncReport, Workspace, WorkspaceError};
 use crate::{SourceRole, add, compact, evidence, meanings, proposals, wiki};
 
@@ -297,6 +300,8 @@ pub struct PendingProposal {
     pub warnings: Vec<String>,
     /// The code it was read from, as it is now.
     pub code: Vec<Excerpt>,
+    /// For a link between two terms: both, and what it would make the same.
+    pub link: Option<LinkReview>,
 }
 
 /// Which files to list facts for: see [`Graph::evidence`].
@@ -472,6 +477,10 @@ pub struct EntityResponse {
     /// differently, one of its meanings, or related to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meanings: Vec<WordMeanings>,
+    /// Terms of other glossaries it is linked to, each with its own definition
+    /// and source, and who linked them. `same as` carries over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<String>,
     /// The entity counts more than one meaning of a word.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mixed_meanings: Vec<String>,
@@ -588,6 +597,10 @@ pub struct ContextResponse {
     /// Words above that teams count differently: what each means here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meanings: Vec<WordMeanings>,
+    /// Terms of other glossaries that the starting entities are linked to:
+    /// `<id>: ` and what the other is, with its own definition and source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<String>,
     /// Where the entities above count different meanings of one word: tell the user.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mixed_meanings: Vec<String>,
@@ -910,6 +923,9 @@ impl Graph {
     pub fn pending_proposals(&self) -> Result<Vec<PendingProposal>> {
         self.read(|ws, store| {
             let schema = ws.schema(store)?;
+            let behaviours = Behaviours::load(ws, store)?;
+            let links = Links::load(store, &behaviours, &ws.now())?;
+            let reviewer = links.reviewer(ws, store, &behaviours)?;
             let mut pending = Vec::new();
             for (digest, request) in proposals::pending(store)? {
                 let view = ws.resolver(None).resolve_entity(&request.subject, &store.records_about(&request.subject)?, &schema);
@@ -921,7 +937,11 @@ impl Graph {
                 let warnings = proposals::check_vocabulary(store, &request)?.warnings;
                 let mut code: Vec<Excerpt> = request.evidence.iter().map(|e| e.excerpt(&ws.root)).collect();
                 self.withhold_code(&mut code);
-                pending.push(PendingProposal { digest, request, current, warnings, code });
+                let link = match (links.kind_of(&request.predicate), request.object.entity()) {
+                    (Some(kind), Some(to)) => Some(links.review(&reviewer, kind, &request.subject, to)?),
+                    _ => None,
+                };
+                pending.push(PendingProposal { digest, request, current, warnings, code, link });
             }
             // Those read from one file are read together, in its order.
             pending.sort_by_key(|p: &PendingProposal| p.code.first().map(|c| (c.file.clone(), c.first_line)));
@@ -938,10 +958,17 @@ impl Graph {
 
     /// [`Graph::accept_proposal`], with the value the person corrected it to.
     pub fn accept_corrected(&self, digest: &str, accepted_by: &str, value: Option<&str>) -> Result<String> {
+        self.accept_as(digest, accepted_by, &Acceptance { value, ..Acceptance::default() })
+    }
+
+    /// [`Graph::accept_proposal`], with all that the person decided. A link that
+    /// would make more than two terms the same needs [`Acceptance::seen`]: the
+    /// ids of [`LinkReview::same`].
+    pub fn accept_as(&self, digest: &str, accepted_by: &str, decided: &Acceptance) -> Result<String> {
         // Without a pack to write to, nothing about the request is wrong.
         let mut store = self.change()?;
         self.shared.workspace.proposal_target()?;
-        proposals::accept(&self.shared.workspace, &mut **store, digest, accepted_by, value).map_err(invalid_request)
+        proposals::accept(&self.shared.workspace, &mut **store, digest, accepted_by, decided).map_err(invalid_request)
     }
 
     /// Scopes say who may see a fact, not who may see the code around it: one
@@ -1019,6 +1046,31 @@ impl Graph {
     /// A person takes back a fact added with [`Graph::add_facts`].
     pub fn remove_fact(&self, subject: &str, predicate: &str, object: &teialo_core::Object) -> Result<()> {
         add::remove(&self.shared.workspace, &mut **self.change()?, subject, predicate, object).map_err(invalid_request)
+    }
+
+    /// Every link between terms of different glossaries: see [`crate::links`].
+    pub fn links(&self) -> Result<Vec<LinkView>> {
+        self.read(|ws, store| Ok(Links::load(store, &Behaviours::load(ws, store)?, &ws.now())?.views(ws, store)?))
+    }
+
+    /// The terms of other glossaries that `id` leads to, with the whole chain
+    /// of those that mean the same.
+    pub fn linked(&self, id: &str) -> Result<Vec<LinkedTerm>> {
+        self.read(|ws, store| Ok(Links::load(store, &Behaviours::load(ws, store)?, &ws.now())?.linked(ws, store, id)?))
+    }
+
+    /// Propose links between terms of different glossaries that share a name,
+    /// for a person to decide. Pairs proposed before are left out.
+    pub fn suggest_links(&self) -> Result<Suggested> {
+        let store = self.change()?;
+        links::suggest(&self.shared.workspace, &**store).map_err(invalid_request)
+    }
+
+    /// Write the links to `out` as SSSOM: see [`crate::sssom`]. Links that
+    /// `onto:scope` limits are left out and counted.
+    pub fn export_sssom(&self, request: &ExportRequest, out: &mut dyn std::io::Write) -> Result<SssomReport> {
+        let (open, withheld) = reader::visible(&**self.lock(), &Grants::default())?;
+        Ok(SssomReport { withheld, ..crate::sssom::write::tsv(&self.shared.workspace, &open, request, out).map_err(invalid_request)? })
     }
 
     /// The words teams count differently, with what each means here.
@@ -1243,7 +1295,9 @@ impl Graph {
                 .map(|p| p.predicate.clone())
                 .collect();
             let now = req.as_of.clone().unwrap_or_else(|| ws.now());
-            let words = Meanings::load(ws, store, &Behaviours::load(ws, store)?, &now)?;
+            let behaviours = Behaviours::load(ws, store)?;
+            let words = Meanings::load(ws, store, &behaviours, &now)?;
+            let (linked, linked_facts) = Links::load(store, &behaviours, &now)?.lines(ws, store, &req.id, &marks)?;
             // The word itself, those it is a meaning of, and those it is about.
             let mut about: BTreeSet<String> = words.words_of(&req.id).map(str::to_string).collect();
             if !words.words().is_empty() {
@@ -1267,6 +1321,7 @@ impl Graph {
                 entity: None,
                 known_issues,
                 meanings,
+                linked,
                 mixed_meanings: words.mixed([req.id.as_str()]),
                 team_standards: if found {
                     overview::team_wide_standards(ws, store, req.as_of.clone())?.into_iter().filter(|(id, _)| *id != req.id).map(|(_, line)| line).collect()
@@ -1300,6 +1355,7 @@ impl Graph {
                 response.borrowed = facts.borrowed;
                 response.omitted = omitted_note(facts.omitted, "");
             }
+            response.borrowed.extend(linked_facts);
             Ok(response)
         })
     }
@@ -1375,6 +1431,14 @@ impl Graph {
             // listed nor followed (#29).
             let now = ws.now();
             let seeds = order.len();
+            let links = Links::load(store, &behaviours, &now)?;
+            let mut linked = Vec::new();
+            let mut linked_facts = Vec::new();
+            for id in &order {
+                let (lines, facts) = links.lines(ws, store, id, &marks)?;
+                linked.extend(lines.into_iter().map(|line| format!("{id}: {line}")));
+                linked_facts.extend(facts);
+            }
             let mut found_relationships = Vec::new();
             let mut seen = BTreeSet::new();
             let mut structure_only = 0;
@@ -1390,7 +1454,9 @@ impl Graph {
                         // A word's meanings are under `meanings`; following them all
                         // would bring in what the other teams count.
                         let other_meaning = edge.object == *node && !order.contains(&edge.subject) && behaviours.meanings().any(|m| m.of == edge.predicate);
-                        if edge.predicate == vocab::TYPE || other_meaning || (behaviours.targets(&edge.predicate) && edge.object == *node) {
+                        // The starting terms' links are under `linked`.
+                        let is_linked = links.kind_of(&edge.predicate).is_some() && [&edge.subject, &edge.object].iter().any(|end| order[..seeds].contains(end));
+                        if edge.predicate == vocab::TYPE || other_meaning || is_linked || (behaviours.targets(&edge.predicate) && edge.object == *node) {
                             continue;
                         }
                         let qualifiers = serde_json::to_string(&edge.qualifiers)?;
@@ -1490,7 +1556,7 @@ impl Graph {
                 }
             }
             let mixed_meanings = words.mixed(order.iter().map(String::as_str));
-            let about_words = serde_json::to_string(&meanings)?.len() + serde_json::to_string(&mixed_meanings)?.len();
+            let about_words = serde_json::to_string(&meanings)?.len() + serde_json::to_string(&mixed_meanings)?.len() + serde_json::to_string(&linked)?.len();
             let mut used: usize = about_words +
                 known_issues.iter().chain(all_standards.iter().map(|(_, line)| line)).map(|line| line.len() + 3).sum::<usize>();
             let mut entities = Vec::new();
@@ -1549,6 +1615,7 @@ impl Graph {
                 entity(id, false, &mut used, &mut structure_only)?;
             }
             borrowed.extend(related);
+            borrowed.extend(linked_facts);
             let mut more = Vec::new();
             if skipped_entities + skipped_relationships + skipped_paths > 0 {
                 let paths = if skipped_paths > 0 { format!(", {skipped_paths} paths") } else { String::new() };
@@ -1561,7 +1628,7 @@ impl Graph {
             }
             let team_standards: Vec<String> =
                 all_standards.into_iter().filter(|(id, _)| !entities.iter().any(|e| e.id == *id)).map(|(_, line)| line).collect();
-            Ok(ContextResponse { entities, relationships, paths, known_issues, meanings, mixed_meanings, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into(), borrowed })
+            Ok(ContextResponse { entities, relationships, paths, known_issues, meanings, linked, mixed_meanings, team_standards, not_found, omitted: omitted_note(structure_only, &more.join("; ")), notice: NOTICE.into(), borrowed })
         })
     }
 

@@ -105,7 +105,6 @@ pub(crate) fn iri(base: &str, id: &str) -> String {
 }
 
 /// The id that [`iri`] made `iri` from, if it is under `base`.
-#[cfg(feature = "skos")]
 pub(crate) fn id_under(base: &str, iri: &str) -> Option<String> {
     let encoded = iri.strip_prefix(base).filter(|rest| !rest.is_empty())?;
     let mut bytes = Vec::new();
@@ -133,7 +132,7 @@ fn is_path(rest: &str) -> bool {
 }
 
 /// An `http(s)` address that is an IRI as it stands.
-fn is_web_address(text: &str) -> bool {
+pub(crate) fn is_web_address(text: &str) -> bool {
     let Some(rest) = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let (name, port) = host.split_once(':').unwrap_or((host, ""));

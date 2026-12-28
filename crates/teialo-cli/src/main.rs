@@ -12,7 +12,7 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teialo_workspace::graph::{ExportRequest, SearchRequest, SkosReport};
+use teialo_workspace::graph::{Acceptance, ExportRequest, LinkKind, SearchRequest, SkosReport, SssomReport};
 use teialo_workspace::{Graph, SyncOptions, SyncOutcome, Workspace, compact};
 
 #[derive(Parser)]
@@ -147,6 +147,12 @@ enum Command {
         #[command(subcommand)]
         action: Option<MeaningAction>,
     },
+    /// How the terms of different glossaries stand to each other: who linked
+    /// them and why, and which links are broken.
+    Links {
+        #[command(subcommand)]
+        action: Option<LinkAction>,
+    },
     /// Review proposals made by agents.
     Proposals {
         #[command(subcommand)]
@@ -207,6 +213,9 @@ enum ExportFormat {
     /// Your glossary alone, for glossary and catalog tools: SKOS in Turtle.
     /// Says what SKOS has no way to say.
     Skos,
+    /// The links between terms of different glossaries, with who made them and
+    /// why: SSSOM as a table.
+    Sssom,
 }
 
 #[derive(Subcommand)]
@@ -233,6 +242,39 @@ enum MeaningAction {
 }
 
 #[derive(Subcommand)]
+enum LinkAction {
+    /// Look for terms of different glossaries that share a name, and suggest a
+    /// link for each. Nothing is linked until a person accepts it.
+    Suggest,
+}
+
+/// How the second term stands to the first.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Kind {
+    /// They mean exactly the same.
+    Same,
+    /// They are close, and not the same.
+    Close,
+    /// The second is broader.
+    Broader,
+    /// The second is narrower.
+    Narrower,
+    Related,
+}
+
+impl From<Kind> for LinkKind {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Same => Self::Same,
+            Kind::Close => Self::Close,
+            Kind::Broader => Self::Broader,
+            Kind::Narrower => Self::Narrower,
+            Kind::Related => Self::Related,
+        }
+    }
+}
+
+#[derive(Subcommand)]
 enum ProposalAction {
     /// List pending proposals.
     List,
@@ -252,6 +294,12 @@ enum ProposalAction {
         /// Record this value instead of the proposed one.
         #[arg(long)]
         value: Option<String>,
+        /// For a link between two terms: what it is, instead of what was proposed.
+        #[arg(long = "as", value_enum, value_name = "KIND")]
+        kind: Option<Kind>,
+        /// Accept without asking a link that makes more than two terms the same.
+        #[arg(long, short)]
+        yes: bool,
     },
     /// Reject a proposal.
     Reject { digest: String },
@@ -374,7 +422,7 @@ fn note(text: &str) {
 /// The proposals waiting for a decision, each with what the ontology says now.
 fn pending(graph: &Graph) -> Result<Vec<ui::Pending>> {
     let pending = graph.pending_proposals()?.into_iter();
-    Ok(pending.map(|p| ui::Pending { digest: p.digest, request: p.request, current: p.current, warnings: p.warnings, code: p.code }).collect())
+    Ok(pending.map(|p| ui::Pending { digest: p.digest, request: p.request, current: p.current, warnings: p.warnings, code: p.code, link: p.link }).collect())
 }
 
 /// `teialo check`: which facts to look at again.
@@ -439,6 +487,87 @@ fn meanings(graph: &Graph, action: Option<MeaningAction>) -> Result<()> {
     Ok(())
 }
 
+/// `teialo links`: every link, the broken ones first.
+fn links(graph: &Graph, action: Option<LinkAction>) -> Result<()> {
+    if let Some(LinkAction::Suggest) = action {
+        if graph.status()?.sources.is_empty() {
+            bail!("nothing is synced yet, so there are no terms to compare; run `teialo sync` first");
+        }
+        let found = graph.suggest_links()?;
+        if found.proposals.is_empty() && found.more > 0 {
+            note(&format!(
+                "{} for your decision already, so none were added. Decide some, then run it again.",
+                if found.waiting == 1 { "1 link waits".into() } else { format!("{} links wait", found.waiting) }
+            ));
+            return Ok(());
+        }
+        if found.proposals.is_empty() {
+            done("No new links to suggest: no other terms of different glossaries share a name.");
+            return Ok(());
+        }
+        done(&format!("Suggested {}. Nothing is linked until you accept it.", add::count(found.proposals.len(), "link")));
+        if found.more > 0 {
+            note(&format!(
+                "{} for later: decide these, then run it again.",
+                if found.more == 1 { "1 more is left".to_string() } else { format!("{} more are left", found.more) }
+            ));
+        }
+        note("Read both definitions: `teialo proposals review`, or Review in `teialo app`.");
+        return Ok(());
+    }
+    let mut links = graph.links()?;
+    if links.is_empty() {
+        note("No terms are linked. `teialo links suggest` looks for terms of different glossaries that share a name.");
+        return Ok(());
+    }
+    links.sort_by_key(|l| !l.broken());
+    match ui::stdout() {
+        Some(console) => console.print(&ui::links(&links)),
+        None => {
+            for link in &links {
+                let marks = [(link.broken(), "  BROKEN"), (!link.confirmed, "  not confirmed")];
+                let marks: String = marks.into_iter().filter(|(is, _)| *is).map(|(_, mark)| mark).collect();
+                println!("{}  {}  {}{marks}", link.from.id, link.kind.words(), link.to.id);
+                link.stated.iter().for_each(|s| println!("  {}", ui::safe(&ui::stated(s)).replace('\n', " ")));
+            }
+        }
+    }
+    let broken = links.iter().filter(|l| l.broken()).count();
+    if broken > 0 {
+        ui::warning(&format!(
+            "{} to a term that no source here describes any more. Add its source back, or take the link out of your pack.",
+            add::count(broken, "link") + if broken == 1 { " goes" } else { " go" }
+        ));
+    }
+    Ok(())
+}
+
+/// `teialo proposals accept`, asking first about a link that joins a chain.
+fn accept(graph: &Graph, digest: &str, by: Option<String>, value: Option<&str>, kind: Option<LinkKind>, yes: bool) -> Result<()> {
+    let by = reviewer(by)?;
+    let proposal = graph.pending_proposals()?.into_iter().find(|p| p.digest == digest);
+    let link = proposal.and_then(|p| p.link);
+    if let Some(link) = &link {
+        ui::against(link, kind.unwrap_or(link.kind)).for_each(|w| ui::warning(w));
+    }
+    let seen = match link {
+        Some(link) if kind.unwrap_or(link.kind) == LinkKind::Same && link.same.is_longer() => {
+            ui::warning(&format!("{} terms would all mean the same:", link.same.terms.len()));
+            for term in &link.same.terms {
+                println!("  {} ({})", ui::safe(&term.name()), ui::safe(&term.home()));
+            }
+            if !yes && !add::ask("Do all of them mean exactly the same?", "accepted")? {
+                return Ok(());
+            }
+            Some(link.same.ids())
+        }
+        _ => None,
+    };
+    let path = graph.accept_as(digest, &by, &Acceptance { value, link: kind, seen: seen.as_deref() })?;
+    done(&format!("Accepted. Review and commit {path}."));
+    Ok(())
+}
+
 /// `teialo proposals review`: the screen, then what is left to do.
 fn review(graph: Graph, by: Option<String>) -> Result<()> {
     use std::io::IsTerminal;
@@ -452,19 +581,22 @@ fn review(graph: Graph, by: Option<String>) -> Result<()> {
     }
     let log = std::rc::Rc::new(std::cell::RefCell::new((Vec::<String>::new(), 0usize)));
     let decided = log.clone();
-    let decide = move |digest: &str, decision: review::Decision| -> Result<()> {
-        match decision {
-            review::Decision::Accept(value) => {
-                // Asked for here, so a missing name does not stop a rejection.
-                let path = graph.accept_corrected(digest, &reviewer(by.clone())?, value.as_deref())?;
-                decided.borrow_mut().0.push(path);
-            }
+    let decide = move |proposal: &ui::Pending, decision: review::Decision| -> Result<Option<Vec<ui::Pending>>> {
+        let (value, link) = match decision {
+            review::Decision::Accept(value) => (value, None),
+            review::Decision::AcceptAs(kind) => (None, Some(kind)),
             review::Decision::Reject => {
-                graph.reject_proposal(digest)?;
+                graph.reject_proposal(&proposal.digest)?;
                 decided.borrow_mut().1 += 1;
+                return Ok(None);
             }
-        }
-        Ok(())
+        };
+        let seen = proposal.link.as_ref().map(|l| l.same.ids());
+        // Asked for here, so a missing name does not stop a rejection.
+        let path = graph.accept_as(&proposal.digest, &reviewer(by.clone())?, &Acceptance { value: value.as_deref(), link, seen: seen.as_deref() })?;
+        decided.borrow_mut().0.push(path);
+        // One link can make another join more terms than it did.
+        proposal.link.is_some().then(|| pending(&graph)).transpose()
     };
     review::app(waiting, Box::new(decide)).run()?;
     let (accepted, rejected) = &*log.borrow();
@@ -500,6 +632,30 @@ fn lost(report: &SkosReport) {
     }
 }
 
+/// What an SSSOM export could not say, one line each.
+fn lost_links(report: &SssomReport) {
+    let links = |n: usize| add::count(n, "link");
+    if report.broken > 0 {
+        ui::warning(&format!("wrote {} to or from a term that no source here describes: broken here, and maybe not elsewhere.", links(report.broken)));
+    }
+    if !report.own_words.is_empty() {
+        let words: Vec<String> = report.own_words.iter().map(|(p, n)| format!("{} {n}", compact::predicate(p))).collect();
+        ui::warning(&format!("no standard has a word for {}: written in your own, which other tools may pass over.", words.join(", ")));
+    }
+    if report.plainer > 0 {
+        ui::warning(&format!("wrote {} without their dates or details, which SSSOM has no place for.", links(report.plainer)));
+    }
+    if report.not_now > 0 {
+        ui::warning(&format!("left out {} that have ended or not begun.", links(report.not_now)));
+    }
+    if report.proposals > 0 {
+        ui::warning(&format!("left out {} nobody has accepted yet.", links(report.proposals)));
+    }
+    if report.unlicensed {
+        ui::warning("SSSOM asks for a licence, and none is set: put the address of yours in `license` under [export] in teialo.toml.");
+    }
+}
+
 /// `teialo export`: the file, then what is in it and what is not.
 fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<PathBuf>) -> Result<()> {
     let request = ExportRequest { sources: (!only.is_empty()).then_some(only), base: None };
@@ -520,6 +676,15 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
             let glossary = BTreeMap::from([("terms".to_string(), report.terms), ("glossaries".to_string(), report.glossaries)]);
             (report.withheld, report.facts, (ui::counted(&glossary), glossary))
         }
+        ExportFormat::Sssom => {
+            let report = graph.export_sssom(&request, &mut text)?;
+            if report.links == 0 {
+                bail!("there are no links to export: `teialo links suggest` looks for terms of different glossaries that share a name");
+            }
+            lost_links(&report);
+            let links = BTreeMap::from([("links".to_string(), report.links)]);
+            (report.withheld, report.links, (ui::counted(&links), links))
+        }
     };
     if withheld > 0 {
         ui::warning(&format!("left out {}: `onto:scope` limits who may read them.", facts(withheld)));
@@ -534,12 +699,14 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
         Some(console) => console.print(&table.0),
         None => table.1.iter().for_each(|(id, n)| println!("exported {id:<16} {n:>6}")),
     }
-    done(&format!("Wrote {} to {}.", facts(total), path.display()));
+    let what = if matches!(format, ExportFormat::Sssom) { add::count(total, "link") } else { facts(total) };
+    done(&format!("Wrote {what} to {}.", path.display()));
     note(match format {
         ExportFormat::Jsonld => "It holds what was synced with your own access, and reviewers' names: share it only with people who may see both.",
         ExportFormat::Skos => {
             "It holds what was synced with your own access: share it only with people who may see that. SKOS cannot say who stated a fact or how sure they are; `--format jsonld` keeps that."
         }
+        ExportFormat::Sssom => "It names who made and reviewed each link: share it only with people who may see that.",
     });
     if graph.workspace().config.export.base.is_none() {
         note("Its names mean nothing outside this workspace. To publish it, set `base` under [export] in teialo.toml to an address your team controls.");
@@ -573,6 +740,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     let workspace = graph.workspace();
     match cli.command {
         Command::Sync { locked, only } => {
+            let linked = graph.links()?;
             let reports = graph.sync(&SyncOptions { locked, only: (!only.is_empty()).then_some(only) })?;
             let mut failed = false;
             let console = ui::stdout();
@@ -596,6 +764,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             if let Some(console) = console.filter(|_| !synced.is_empty()) {
                 console.print(&ui::synced(&synced));
             }
+            told.extend(teialo_workspace::links::lost(&linked, &graph.links()?, workspace));
             told.extend(graph.gather_feedback()?);
             told.iter().for_each(|text| ui::warning(text));
             // Sources that failed keep their previous generation, so the
@@ -697,6 +866,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             None => note(&format!("`{source}` runs no command from teialo.toml; nothing to trust.")),
         },
         Command::Meanings { action } => meanings(&graph, action)?,
+        Command::Links { action } => links(&graph, action)?,
         Command::Check { confirm: Some(id), lines, by } => {
             let path = graph.confirm_cited(&id, &reviewer(by)?, lines.as_deref())?;
             done(&format!("Confirmed. Review and commit {path}."));
@@ -709,7 +879,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                     ui::print(&console, ui::proposals(&pending(&graph)?));
                     return Ok(ExitCode::SUCCESS);
                 }
-                for ui::Pending { digest, request, warnings, code, .. } in pending(&graph)? {
+                for ui::Pending { digest, request, warnings, code, link, .. } in pending(&graph)? {
                     println!(
                         "{digest}\n  {} {} {}\n  rationale: {}",
                         request.subject,
@@ -720,15 +890,24 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                     for code in &code {
                         println!("  code: {}", ui::place(code));
                     }
+                    if let Some(link) = &link {
+                        for term in [&link.from, &link.to] {
+                            let means = ui::safe(term.definition.as_deref().unwrap_or("no definition")).replace('\n', " ");
+                            println!("  term: {} ({}): {means}", ui::safe(&term.name()), ui::safe(&term.home()));
+                        }
+                        if link.kind == LinkKind::Same && link.same.is_longer() {
+                            println!("  all the same: {}", link.same.ids().join(", "));
+                        }
+                        for warning in ui::against(link, link.kind) {
+                            println!("  warning: {}", ui::safe(warning));
+                        }
+                    }
                     for warning in warnings {
                         println!("  warning: {warning}");
                     }
                 }
             }
-            ProposalAction::Accept { digest, by, value } => {
-                let path = graph.accept_corrected(&digest, &reviewer(by)?, value.as_deref())?;
-                done(&format!("Accepted. Review and commit {path}."));
-            }
+            ProposalAction::Accept { digest, by, value, kind, yes } => accept(&graph, &digest, by, value.as_deref(), kind.map(Into::into), yes)?,
             ProposalAction::Reject { digest } => {
                 graph.reject_proposal(&digest)?;
                 done(&format!("Rejected {digest}."));

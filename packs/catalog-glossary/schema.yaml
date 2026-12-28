@@ -28,6 +28,15 @@ behaviours:
   - section: Glossaries
     types: [Glossary]
     order: 12
+    # How a term stands to one of another glossary. Neither is merged into the
+    # other, and only `same` carries over. A person confirms each link.
+    links:
+      terms_in: in_glossary
+      same: same_as
+      close: close_to
+      broader: broader_elsewhere
+      narrower: narrower_elsewhere
+      related: related_elsewhere
   - section: Catalogs
     types: [Catalog]
     order: 17

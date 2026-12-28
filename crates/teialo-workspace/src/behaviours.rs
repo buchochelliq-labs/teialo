@@ -10,7 +10,9 @@
 //!   time, so current answers list only the open ones (known issues);
 //! - a **glossary**: its entities are the terms the overview lists;
 //! - **meanings**: its entities can be words that teams count differently,
-//!   each meaning an entity of its own (see [`crate::meanings`]).
+//!   each meaning an entity of its own (see [`crate::meanings`]);
+//! - **links**: its entities hold terms that can be linked to those of others
+//!   (see [`crate::links`]).
 //!
 //! ```yaml
 //! behaviours:
@@ -71,6 +73,31 @@ pub struct Behaviour {
     pub lifecycle: Option<Lifecycle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meanings: Option<MeaningOf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<LinkedBy>,
+}
+
+/// The relationships that link a term of one glossary to one of another. A pack
+/// names those it has.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkedBy {
+    /// From a term to the glossary that holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms_in: Option<String>,
+    /// To a term that means exactly the same. Carries over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close: Option<String>,
+    /// To a broader term.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broader: Option<String>,
+    /// To a narrower term.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrower: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<String>,
 }
 
 /// The relationships that say one word has several meanings.
@@ -154,6 +181,7 @@ pub struct Section {
     pub always_on: Option<AlwaysOn>,
     pub lifecycle: Option<Lifecycle>,
     pub meanings: Option<MeaningOf>,
+    pub links: Option<LinkedBy>,
 }
 
 impl Section {
@@ -231,6 +259,7 @@ impl Behaviours {
                     section.always_on = section.always_on.take().or(behaviour.always_on);
                     section.lifecycle = section.lifecycle.take().or(behaviour.lifecycle);
                     section.meanings = section.meanings.take().or(behaviour.meanings);
+                    section.links = section.links.take().or(behaviour.links);
                 }
                 None => sections.push(Section {
                     // One folder inside the wiki, whatever the claim says: a
@@ -245,6 +274,7 @@ impl Behaviours {
                     always_on: behaviour.always_on,
                     lifecycle: behaviour.lifecycle,
                     meanings: behaviour.meanings,
+                    links: behaviour.links,
                 }),
             }
         }
@@ -352,6 +382,11 @@ impl Behaviours {
     /// The relationships that give a word several meanings.
     pub fn meanings(&self) -> impl Iterator<Item = &MeaningOf> {
         self.sections.iter().filter_map(|s| s.meanings.as_ref())
+    }
+
+    /// The relationships that link the terms of different glossaries.
+    pub fn links(&self) -> impl Iterator<Item = &LinkedBy> {
+        self.sections.iter().filter_map(|s| s.links.as_ref())
     }
 
     /// The glossary an entity of these types is a term of, if any.
