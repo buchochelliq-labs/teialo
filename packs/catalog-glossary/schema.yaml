@@ -24,6 +24,19 @@ behaviours:
     types: [DataAsset]
     order: 20
     ids: [model., source., seed.]
+    # What a data contract says of a table, in this pack's words.
+    tables:
+      columns: has_column
+      column_type: Attribute
+      data_type: data_type
+      kind: asset_kind
+      relation: relation
+      grain: grain
+      owner: owned_by
+      primary_key: primary_key
+      unique_key: unique_key
+      references: references
+      stands_for: represents
   # This pack's own.
   - section: Glossaries
     types: [Glossary]
@@ -128,6 +141,26 @@ predicates:
     label: data type
     cardinality: one
     range: literal
+  - id: grain
+    label: grain
+    definition: What one row (or one instance) represents.
+    cardinality: one
+    range: literal
+    summary: true
+  - id: primary_key
+    label: primary key
+    definition: Columns that identify a row. The `basis` qualifier says how ODS knows (declared, tested, joined, inferred).
+    cardinality: one
+    range: literal
+  - id: unique_key
+    label: unique key
+    cardinality: many
+    range: literal
+  - id: references
+    label: references
+    definition: A key relationship between assets (ODS ERD), qualified with columns, cardinality and basis. Not lineage.
+    cardinality: many
+    range: DataAsset
   # This pack's own.
   - id: in_glossary
     label: in glossary

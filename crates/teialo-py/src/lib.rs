@@ -495,6 +495,24 @@ impl Graph {
         Ok((text, answer(py, &report)?))
     }
 
+    /// A start on a data contract as ODCS in YAML, and what a person still has
+    /// to add to it. `about` names tables, or what tables are part of.
+    #[pyo3(signature = (about=vec![], *, sources=None, base=None))]
+    fn export_odcs<'py>(
+        &self,
+        py: Python<'py>,
+        about: Vec<String>,
+        sources: Option<Vec<String>>,
+        base: Option<String>,
+    ) -> PyResult<(String, Bound<'py, PyAny>)> {
+        let (text, report) = self.ask(py, move |graph| {
+            let mut out = Vec::new();
+            let report = graph.export_odcs(&ExportRequest { sources, base }, &about, &mut out)?;
+            Ok((String::from_utf8(out).expect("YAML is UTF-8"), report))
+        })?;
+        Ok((text, answer(py, &report)?))
+    }
+
     /// Ask for a fact to be recorded. It is pending until a person accepts it.
     #[pyo3(signature = (subject, predicate, *, rationale, value=None, entity=None, qualifiers=None, valid_from=None, valid_until=None, evidence=None))]
     #[allow(clippy::too_many_arguments)]

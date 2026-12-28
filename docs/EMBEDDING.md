@@ -86,6 +86,7 @@ are these methods, so an agent and your program get the same answer.
 | `count_usage`, `rate`, `waiting_feedback`, `send_feedback` | Counting the borrowed facts in an answer (its `borrowed`), rating them, and sharing the totals |
 | `export_skos` | The glossary alone, as [SKOS](VOCABULARY.md#skos-alone), and what SKOS has no way to say |
 | `export_dcat` | The data catalogs and datasets, as [DCAT](VOCABULARY.md#dcat-alone), and what DCAT has no way to say |
+| `export_odcs` | A start on a [data contract](VOCABULARY.md#data-contracts-as-odcs) for the tables you name, and what a person has to finish |
 | `links`, `linked`, `suggest_links` | [Links between terms of different glossaries](USAGE.md#linking-terms-of-different-glossaries): all of them, those of one term, and proposing some by name |
 | `accept_as` | Accepting a proposal with all that the person decided: for a link, its kind and the terms they were shown |
 | `export_sssom` | The links, as [SSSOM](VOCABULARY.md#links-as-sssom) |

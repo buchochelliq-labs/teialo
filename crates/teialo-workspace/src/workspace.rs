@@ -344,8 +344,9 @@ impl Workspace {
         // sources hold after this sync.
         let (background, mut order): (Vec<&SourceConfig>, Vec<&SourceConfig>) =
             self.config.sources.iter().partition(|s| self.source_role(&s.id) == Some(SourceRole::Background));
-        // What reads the packs' mappings goes after the packs.
-        order.sort_by_key(|s| self.sources.get(&s.id).is_some_and(|c| c.after_vocabulary()));
+        // What reads the packs' mappings goes after the packs, and what looks up
+        // tables and terms after those that describe them.
+        order.sort_by_key(|s| self.sources.get(&s.id).map(|c| (c.after_sources(), c.after_vocabulary())));
         order.extend(background);
         for source in order {
             let url = self.configured(&source.id)?.lock_url();

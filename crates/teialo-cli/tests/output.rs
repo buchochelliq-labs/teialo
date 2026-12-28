@@ -94,6 +94,35 @@ fn a_dcat_catalog_comes_in_and_goes_out() {
 }
 
 #[test]
+fn a_data_contract_comes_in_and_a_draft_goes_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let pack = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs/catalog-glossary");
+    let source = |id: &str, kind: &str, path: &str| format!("[[source]]\nid = \"{id}\"\nlayer = \"central\"\nkind = \"{kind}\"\npath = \"{path}\"\n");
+    let contract = "apiVersion: v3.2.0\nkind: DataContract\nid: rides\nversion: 1.0.0\nstatus: active\nschema:\n  - name: trips\n    quality: [{ metric: rowCount }]\n    properties: [{ name: at, logicalType: timestamp }]\n  - name: fares\n";
+    std::fs::write(root.join("rides.odcs.yaml"), contract).unwrap();
+    std::fs::write(root.join("teialo.toml"), source("contracts", "odcs", "rides.odcs.yaml") + &source("words", "pack", pack)).unwrap();
+    let synced = teialo(root, &["sync"]);
+    let told = String::from_utf8(synced.stderr).unwrap();
+    assert!(synced.status.success() && told.contains("no word for: quality 1."), "{told}");
+    let file = root.join("draft.odcs.yaml");
+    let written = teialo(root, &["export", "--format", "odcs", "--about", "trips", "--out", file.to_str().unwrap()]);
+    let (said, told) = (String::from_utf8(written.stdout).unwrap(), String::from_utf8(written.stderr).unwrap());
+    assert!(said.contains("exported tables                1\n") && said.contains("a draft contract for 1 table to"), "{said}");
+    assert!(told.contains("this is a start, not a contract. Still to add by a person: who answers for the data (`team`);"), "{told}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("status: draft") && text.contains("name: trips") && !text.contains("fares"), "{text}");
+    // What it says before is kept when a contract cannot be read.
+    std::fs::write(root.join("rides.odcs.yaml"), contract.replace("v3.2.0", "v2.2.2")).unwrap();
+    let refused = String::from_utf8(teialo(root, &["sync"]).stderr).unwrap();
+    assert!(refused.contains("it is in ODCS `v2.2.2`, and only version 3 can be read"), "{refused}");
+    for (args, expected) in [(["--about", "trips"], "--about works with --format odcs"), (["--format", "skos"], "there are no terms")] {
+        let failed = teialo(root, &[&["export"], &args[..]].concat());
+        assert!(!failed.status.success() && String::from_utf8_lossy(&failed.stderr).contains(expected), "{failed:?}");
+    }
+}
+
+#[test]
 fn a_source_is_published_and_borrowed() {
     let dir = tempfile::tempdir().unwrap();
     let team = |name: &str| {

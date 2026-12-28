@@ -169,6 +169,7 @@ teialo export --out ontology.jsonld                # everything you have synced
 teialo export --out concepts.jsonld --source repo  # one source
 teialo export --format skos --out glossary.ttl     # your glossary, for other glossary tools
 teialo export --format dcat --out catalog.ttl      # your data catalogs, for data portals and catalog tools
+teialo export --format odcs --about Sales --out sales.odcs.yaml   # a start on a data contract
 ```
 
 This writes [JSON-LD](https://www.w3.org/TR/json-ld11/), which RDF tools read
@@ -384,7 +385,7 @@ teialo add "table:orders#net" "stands for" "Net revenue" --kind column
 - **With the data-modelling pack**, a term is its business concept and a table its data
   asset, so there is one list of each.
 - **A term that teams count differently** works as below, with nothing more to set up.
-- `teialo export` writes them as SKOS and DCAT: see [VOCABULARY.md](VOCABULARY.md).
+- `teialo export` writes them as SKOS and DCAT, and tables as a draft data contract: see [VOCABULARY.md](VOCABULARY.md).
 
 ### Glossaries from other tools, and back
 
@@ -457,6 +458,41 @@ keys are left out, and only the JSON-LD export has them.
 Some portals ask for more than DCAT does. Those of the EU (DCAT-AP) want a title, a
 description and a publisher for every catalog: give yours with `teialo add`. The licence
 of a dataset or a theme from the EU's own list is not something Teialo adds for you.
+
+### Data contracts, read and started
+
+[ODCS](https://bitol-io.github.io/open-data-contract-standard/latest/), the Open Data
+Contract Standard, is an open format for what a team promises about its tables. Add a
+contract, or a folder with contracts anywhere inside it (`*.odcs.yaml`):
+
+```toml
+[[source]]
+id = "contracts"
+layer = "repository"
+kind = "odcs"
+path = "contracts"
+```
+
+You need the catalog-glossary or the data-modelling pack. You can then ask about the
+tables, columns, types, keys, relationships and owners in them.
+
+- **A contract says what should be true.** Its facts are `declared`: nobody tested them,
+  and Teialo runs no quality checks.
+- **A contract that disagrees with dbt or your catalog is a conflict**, with who says
+  what. The same type in other words (`VARCHAR` and `character varying(36)`) is not.
+- **A table is the one you already have** if its full name in the database is the same,
+  from its `physicalName` and the contract's server. If the names don't match, sync says
+  so: give the table the custom property `teialoId`, with its id here, in the contract.
+- **A column leads to its glossary term** where the contract links to one with the type
+  `businessDefinition`, and the address is exactly that of a term you have. Others are
+  listed, never guessed.
+- **Drafts are not facts.** A contract whose status is `draft`, `proposed` or `retired` is left out.
+- **Version 3 only.** Any other version is refused, and what the file said before stays.
+
+`teialo export --format odcs` writes a start on a contract from what you know. Choose
+tables with `--about`: a table, or a dataset for all of its tables. It is a draft and says
+so. A person still adds what Teialo can't know, such as where the data is and
+what quality you promise, and the command lists what is missing.
 
 ### Linking terms of different glossaries
 
