@@ -91,6 +91,32 @@ def test_the_graph_can_be_taken_out_as_json_ld():
         cases.export_jsonld(sources=["nope"])
 
 
+def test_terms_of_two_glossaries_are_linked(tmp_path):
+    words = (
+        "types: [{ id: Term, maps_to: 'skos:Concept' }]\n"
+        "predicates: [{ id: same_as, maps_to: 'skos:exactMatch', cardinality: many }]\n"
+        "behaviours: [{ section: Terms, types: [Term], glossary: {}, links: { same: same_as } }]\n"
+        "entities: [{ id: 'a:churn', type: Term, label: Churn }]\n"
+    )
+    (tmp_path / "own").mkdir()
+    (tmp_path / "own/pack.yaml").write_text(words)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other/pack.yaml").write_text("entities: [{ id: 'b:churn', type: Term, label: churn }]\n")
+    source = '[[source]]\nid = "{0}"\nlayer = "{1}"\nkind = "pack"\npath = "{0}"\n'
+    (tmp_path / "teialo.toml").write_text(source.format("own", "repository") + source.format("other", "central"))
+    graph = teialo.Graph.open(tmp_path)
+    graph.sync()
+    [digest] = graph.suggest_links()
+    link = graph.pending_proposals()[0]["link"]
+    assert [link["from"]["id"], link["to"]["id"]] == ["a:churn", "b:churn"]
+    with pytest.raises(ValueError):
+        graph.accept_proposal(digest, "Ada", link="equal")
+    graph.accept_proposal(digest, "Ada", link="same")
+    assert graph.links()[0]["confirmed"]
+    text, report = graph.export_sssom(base="https://firm.example/")
+    assert "skos:exactMatch" in text and report["links"] == 1
+
+
 def test_a_glossary_goes_out_as_skos():
     schema = "types: [{ id: Term, maps_to: 'skos:Concept' }]\nentities: [{ id: churn, type: Term, label: Churn, properties: { owner: Ann } }]\n"
     text, report = teialo.Graph([teialo.Pack("words", yaml=schema)]).export_skos(base="https://firm.example/")

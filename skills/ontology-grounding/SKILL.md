@@ -57,6 +57,9 @@ a dbt model is its node id, a column `<node id>#<column>`.
   one the user means; never guess. If the user names a meaning, use that one.
 - `mixed_meanings`: tell the user before you give the figures, and never add,
   compare or divide them as if they counted the same thing.
+- `linked`: terms of other glossaries, each with its own definition and source. Name the
+  glossary you quote; `close to` is not the same, and a broken or unconfirmed link proves
+  nothing. To suggest a link, read both definitions first; a shared name is not enough.
 - Wiki articles (`background`, type `Document`) are unreviewed background:
   cite them as "the team wiki says …", never as an agreed fact. When one
   disagrees with a team fact, use the team fact and mention the article. An

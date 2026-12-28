@@ -263,3 +263,45 @@ fn facts_are_shared_and_borrowed_only_as_shown() {
     let impact = analytics.impact(true).unwrap();
     assert!(impact.facts[0].open() && impact.facts[0].teams[0].people.helped == 1, "{impact:?}");
 }
+
+#[test]
+fn a_link_is_reviewed_side_by_side_with_the_chain_it_makes() {
+    const WORDS: &str = r#"
+types: [{ id: Word }, { id: List }]
+behaviours: [{ section: Words, types: [Word], glossary: {} }, { section: Lists, types: [List], links: { terms_in: listed_in, same: same_as, close: close_to } }]
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = "[[source]]\nid = \"repo\"\nlayer = \"repository\"\nkind = \"pack\"\npath = \".ontology\"\n".to_string();
+    std::fs::create_dir(dir.path().join(".ontology")).unwrap();
+    std::fs::write(dir.path().join(".ontology/pack.yaml"), WORDS).unwrap();
+    for (name, more) in [("sales", ""), ("finance", ""), ("group", ", relations: [{ predicate: same_as, target: 'sales:client' }]")] {
+        config += &format!("\n[[source]]\nid = \"{name}\"\nlayer = \"central\"\nkind = \"pack\"\npath = \"{name}\"\n");
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        let label = if name == "group" { "Buyer" } else { "Client" };
+        std::fs::write(dir.path().join(name).join("pack.yaml"), format!("entities: [{{ id: '{name}:client', type: Word, label: {label}{more} }}]\n")).unwrap();
+    }
+    std::fs::write(dir.path().join("teialo.toml"), config).unwrap();
+    let graph = Graph::new(Workspace::load(dir.path()).unwrap(), MemoryStore::new());
+    graph.sync(&Default::default()).unwrap();
+    let server = Server::over(graph, dir);
+
+    assert_eq!(server.api("home", None).1["linkable"], true);
+    assert_eq!(server.api("suggest-links", Some(json!({}))).1["proposals"].as_array().unwrap().len(), 1);
+    let (_, waiting) = server.api("proposals", None);
+    let link = &waiting[0]["link"];
+    assert_eq!((link["kind"].as_str(), link["same"]["terms"].as_array().unwrap().len()), (Some("close"), 3), "{waiting}");
+    let decide = |more: Json_| {
+        let mut body = json!({ "digest": waiting[0]["digest"], "accept": true });
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        server.api("decide", Some(body))
+    };
+    let (status, refused) = decide(json!({ "link": "same" }));
+    assert!(status == 400 && refused["error"].as_str().unwrap().contains("3 terms"), "{refused}");
+    assert_eq!(decide(json!({ "link": "same", "seen": ["sales:client", "finance:client", "group:client"] })).0, 200);
+    let (_, client) = server.api("thing?id=finance%3Aclient", None);
+    let linked: Vec<_> = client["linked"].as_array().unwrap().iter().map(|l| l["term"]["id"].as_str().unwrap()).collect();
+    assert_eq!(linked, ["sales:client", "group:client"]);
+    assert_eq!(client["links"], json!([]), "a link is not said twice");
+    let (_, all) = server.api("links", None);
+    assert!(all.as_array().unwrap().len() == 2 && all[0]["confirmed"] == true, "{all}");
+}

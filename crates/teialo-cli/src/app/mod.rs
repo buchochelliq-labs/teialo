@@ -24,8 +24,9 @@ use serde_json::{Value as Json_, json};
 use teialo_core::{ConflictStatus, EntityView, Object, Provenance, Value, vocab};
 use teialo_store::Store;
 use teialo_workspace::behaviours::{Behaviours, Place, is_schema_entry};
-use teialo_workspace::graph::{GraphError, NewFact, SearchRequest, instruction_like};
+use teialo_workspace::graph::{Acceptance, GraphError, NewFact, SearchRequest, instruction_like};
 use teialo_workspace::layouts::{self, Layout};
+use teialo_workspace::links::{self, LinkKind, Links};
 use teialo_workspace::meanings::{Choice, Meanings};
 use teialo_workspace::{Graph, SyncOptions, Workspace, add, compact, feedback, sharing};
 
@@ -97,6 +98,8 @@ fn router(graph: Graph, by: String, key: String, port: u16) -> Router {
         .route("/meaning", post(choose_meaning))
         .route("/proposals", get(proposals))
         .route("/decide", post(decide))
+        .route("/links", get(links))
+        .route("/suggest-links", post(suggest_links))
         .route("/cited", get(cited))
         .route("/confirm", post(confirm))
         .route("/sync", post(sync))
@@ -215,6 +218,7 @@ async fn home(State(app): Shared) -> Response {
                 let summary = view.text(vocab::DEFINITION).map(|d| compact::clip(d, 160));
                 things.push(json!({ "id": id, "label": label.unwrap_or_else(|| id.clone()), "types": types, "about": summary, "disputed": view.has_unresolved_conflict() }));
             }
+            let linkable = !Links::load(store, &behaviours, &ws.now())?.kinds().is_empty();
             let name = |id: &str| labels.get(id).cloned().unwrap_or_else(|| plain(id));
             let mut listed: Vec<_> = kinds.into_iter().collect();
             listed.sort_by(|(a, (pa, ..)), (b, (pb, ..))| (a.is_empty(), pa, name(a)).cmp(&(b.is_empty(), pb, name(b))));
@@ -239,7 +243,7 @@ async fn home(State(app): Shared) -> Response {
                 "predicates": predicates.iter().map(|id| json!({ "id": id, "label": name(id) })).collect::<Vec<_>>(),
                 "layouts": layouts::load(ws)?,
                 "pending": store.proposals(Some(teialo_store::ProposalStatus::Pending))?.len(),
-                "writes_to": ws.proposal_target().ok().map(|(source, dir)| json!({ "source": source.id, "dir": dir.strip_prefix(&ws.root).unwrap_or(&dir) })),
+                "linkable": linkable, "writes_to": ws.proposal_target().ok().map(|(source, dir)| json!({ "source": source.id, "dir": dir.strip_prefix(&ws.root).unwrap_or(&dir) })),
                 "status": status,
             }))
         })
@@ -350,14 +354,16 @@ async fn thing(State(app): Shared, Query(Id { id }): Query<Id>) -> Response {
                 None => Json_::Null,
             };
             let meaning_of = words.words_of(&id).map(|w| Ok(json!({ "id": w, "label": label(w)? }))).collect::<Result<Vec<_>, GraphError>>()?;
+            let known = Links::load(store, &behaviours, &ws.now())?;
+            let linked = known.linked(ws, store, &id)?;
             let mut links = Vec::new();
             for edge in store.edges_at(&id, &ws.now())? {
-                if edge.object == id && edge.subject != id && edge.predicate != vocab::TYPE && !behaviours.meanings().any(|m| m.of == edge.predicate) {
+                if edge.object == id && edge.subject != id && edge.predicate != vocab::TYPE && !behaviours.meanings().any(|m| m.of == edge.predicate) && known.kind_of(&edge.predicate).is_none() {
                     links.push(json!({ "id": edge.subject, "label": label(&edge.subject)?, "predicate": label(&edge.predicate)? }));
                 }
             }
             let types: Vec<String> = view.iter().flat_map(|v| v.entities(vocab::TYPE)).map(str::to_string).collect();
-            Ok(json!({ "id": id, "label": label(&id)?, "found": view.is_some(), "types": types, "properties": properties, "links": links, "word": word, "meaning_of": meaning_of, "mixed": words.mixed([id.as_str()]) }))
+            Ok(json!({ "id": id, "label": label(&id)?, "found": view.is_some(), "types": types, "properties": properties, "links": links, "linked": linked, "word": word, "meaning_of": meaning_of, "mixed": words.mixed([id.as_str()]) }))
         })
     })
     .await
@@ -448,7 +454,7 @@ async fn proposals(State(app): Shared) -> Response {
                 out.push(json!({
                     "digest": p.digest, "subject": p.request.subject, "label": label(&p.request.subject)?, "predicate": label(&p.request.predicate)?,
                     "instructions": instruction_like(&text) || instruction_like(&p.request.rationale),
-                    "text": text, "why": p.request.rationale, "now": p.current, "warnings": p.warnings, "code": p.code, "entity": p.request.object.entity(),
+                    "text": text, "why": p.request.rationale, "now": p.current, "warnings": p.warnings, "code": p.code, "entity": p.request.object.entity(), "link": p.link,
                 }));
             }
             Ok(json!(out))
@@ -464,18 +470,34 @@ struct Decision {
     /// The value the person corrected it to.
     #[serde(default)]
     value: Option<String>,
+    /// For a link: what the person said it is, and the terms they were shown
+    /// that would then mean the same.
+    #[serde(default)]
+    link: Option<LinkKind>,
+    #[serde(default)]
+    seen: Option<Vec<String>>,
 }
 
 async fn decide(State(app): Shared, Json(decision): Json<Decision>) -> Response {
     answer(app, move |app| {
         if decision.accept {
-            app.graph().accept_corrected(&decision.digest, &app.by, decision.value.as_deref())?;
+            let decided = Acceptance { value: decision.value.as_deref(), link: decision.link, seen: decision.seen.as_deref() };
+            app.graph().accept_as(&decision.digest, &app.by, &decided)?;
         } else {
             app.graph().reject_proposal(&decision.digest)?;
         }
         Ok(json!({}))
     })
     .await
+}
+
+/// Every link between terms of different glossaries.
+async fn links(State(app): Shared) -> Response {
+    answer(app, |app| Ok(json!(app.graph().links()?))).await
+}
+
+async fn suggest_links(State(app): Shared) -> Response {
+    answer(app, |app| Ok(json!(app.graph().suggest_links()?))).await
 }
 
 /// The recorded facts whose code changed since a person confirmed them.
@@ -517,7 +539,12 @@ async fn confirm(State(app): Shared, Json(confirmed): Json<Confirmed>) -> Respon
 
 async fn sync(State(app): Shared) -> Response {
     answer(app, |app| {
+        let linked = app.graph().links()?;
         let mut reports = json!(app.graph().sync(&SyncOptions::default())?);
+        let lost = links::lost(&linked, &app.graph().links()?, app.graph().workspace());
+        if let (Some(reports), false) = (reports.as_array_mut(), lost.is_empty()) {
+            reports.push(json!({ "source_id": "links", "outcome": "lost", "lost": lost }));
+        }
         let problems = app.graph().gather_feedback()?;
         if let (Some(reports), false) = (reports.as_array_mut(), problems.is_empty()) {
             reports.push(json!({ "source_id": "feedback from other teams", "outcome": "failed", "error": problems.join(" ") }));

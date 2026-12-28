@@ -85,6 +85,9 @@ are these methods, so an agent and your program get the same answer.
 | `gather_feedback`, `impact`, `facts_to_judge`, `judge` | [What teams say of each other's facts](USAGE.md#saying-what-you-make-of-another-teams-facts): reading it, and checking, challenging or keeping a fact |
 | `count_usage`, `rate`, `waiting_feedback`, `send_feedback` | Counting the borrowed facts in an answer (its `borrowed`), rating them, and sharing the totals |
 | `export_skos` | The glossary alone, as [SKOS](VOCABULARY.md#skos-alone), and what SKOS has no way to say |
+| `links`, `linked`, `suggest_links` | [Links between terms of different glossaries](USAGE.md#linking-terms-of-different-glossaries): all of them, those of one term, and proposing some by name |
+| `accept_as` | Accepting a proposal with all that the person decided: for a link, its kind and the terms they were shown |
+| `export_sssom` | The links, as [SSSOM](VOCABULARY.md#links-as-sssom) |
 
 A `Graph` can be shared between threads (`Arc<Graph>`); calls wait for one
 another. To serve the same graph over MCP as well, give it to

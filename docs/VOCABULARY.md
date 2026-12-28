@@ -112,6 +112,32 @@ as text. Not read, and counted in what sync says: blank nodes, texts in other
 languages, addresses that are neither web addresses nor URNs, and this page's
 terms, which a glossary cannot set.
 
+## Links as SSSOM
+
+`teialo export --format sssom` writes the links between terms of different glossaries as
+[SSSOM](https://mapping-commons.github.io/sssom/) 1.0, a table with tabs: one row for each
+source that states a link. Which predicates are links is for the packs to say
+([how](ARCHITECTURE.md#links-between-glossaries)).
+
+| In Teialo | In the file |
+|---|---|
+| both terms, and the link | `subject_id`, `predicate_id`, `object_id`, with the standard term the link maps to |
+| their names and glossaries | `subject_label`, `object_label`, `subject_source`, `object_source` |
+| who reviewed it, or else who stated it | `reviewer_label`, `author_label` |
+| why | `comment` |
+| how it was made | `mapping_justification`: `semapv:ManualMappingCuration` for one that a person stated or reviewed, `semapv:UnspecifiedMatching` for a guess, or what the file it came from said |
+| the qualifiers `confidence` and `mapping_date` | the columns of those names |
+
+SSSOM has no place for when a link holds or for what was rejected; the command says
+what it left out. Without `license` under `[export]`, the file says that none is given.
+
+An `sssom` source reads the same columns. These rows are left out and counted: those that
+say two terms do *not* match, those that found no match, and those about a text. A link
+that no pack has a word for keeps its address as its name. A row whose
+prefix is not declared, or a confidence that is not from 0 to 1, stops the sync of
+that file, and the last good links are kept. What says who, how sure and why is
+kept with each link; other columns are named in what sync says.
+
 ## Values
 
 | In Teialo | In the export |

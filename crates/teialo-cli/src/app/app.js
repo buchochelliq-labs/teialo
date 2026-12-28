@@ -69,6 +69,30 @@ function field(label, input, wide) {
   return h('div', { class: wide ? 'field two' : 'field' }, h('label', { for: input.id }, label), input);
 }
 
+// ---- Links between glossaries ----
+
+const called = (t) => t.label || t.id;
+const home_of = (t) => (t.missing ? 'No source here describes it any more' : 'From ' + (t.glossaries.length ? t.glossaries : t.sources).join(', '));
+/** What a link says of `b`, seen from `a`. Two terms can have one name. */
+const compared = (kind, a, b) => {
+  const [x, y] = called(a) === called(b) ? ['The first', 'the second'] : [`“${called(a)}”`, `“${called(b)}”`];
+  return {
+    same: called(a) === called(b) ? 'They mean exactly the same' : `${x} and ${y} mean exactly the same`,
+    close: 'They are close, and not the same',
+    broader: `${start(y)} is broader`,
+    narrower: `${start(y)} is narrower`,
+    related: 'They are related in some other way',
+  }[kind];
+};
+const linkWords = { same: 'Same as', close: 'Close to', broader: 'Broader term', narrower: 'Narrower term', related: 'Related term' };
+const linkedBy = (s) => [s.by, 'in ' + s.source].filter(Boolean).join(', ') + (s.why ? `: ${s.why}` : '') + (s.confidence === null ? '' : ` (confidence ${s.confidence})`);
+const marks = (broken, confirmed) => [broken && h('span', { class: 'chip bad' }, 'Broken link'), !confirmed && h('span', { class: 'chip' }, 'Nobody has confirmed it')];
+const orders = (on) => on && h('p', { class: 'warn' }, 'This text gives orders to an AI assistant. Treat it with care.');
+/** One term as its own sources describe it. */
+const termCard = (t) => h('div', { class: 'card term' }, h('h3', {}, thingLink(t.id, called(t))), h('p', { class: t.missing ? 'warn' : 'soft' }, home_of(t)),
+  t.definition ? h('p', {}, t.definition) : h('p', { class: 'soft' }, 'No definition'), orders(t.instructions),
+  t.aliases.length > 0 && h('p', { class: 'soft' }, 'Also called ' + t.aliases.join(', ')), h('p', { class: 'soft id' }, t.id));
+
 const thingLink = (id, text) => h('a', { href: '#/thing/' + encodeURIComponent(id) }, text);
 const plural = (n, one, many) => n.toLocaleString() + ' ' + (n === 1 ? one : many || one + 's');
 const typeLabel = (id) => (home.types.find((t) => t.id === id) || { label: id }).label;
@@ -255,6 +279,9 @@ async function thingPage(id) {
     lead && h('div', {}, feedback(lead)),
     x.meaning_of.length > 0 && h('p', {}, 'One meaning of ', x.meaning_of.flatMap((w, i) => [i ? ', ' : '', thingLink(w.id, w.label)]), '.'),
     x.mixed.length > 0 && h('p', { class: 'warn' }, x.mixed.join(' ')),
+    x.linked.length > 0 && h('section', {}, h('h2', {}, 'In other glossaries'),
+      h('div', { class: 'pair' }, x.linked.map((l) => h('div', { class: 'stack' }, h('div', { class: 'row' }, h('strong', {}, linkWords[l.kind]), marks(l.term.missing, l.confirmed)), termCard(l.term),
+        l.through.length > 0 && h('p', { class: 'soft' }, 'Through ' + l.through.join(', ')), l.stated.map((s) => h('p', { class: 'soft' }, 'Linked by ' + linkedBy(s))))))),
     word, editor, body,
   ];
 }
@@ -365,14 +392,16 @@ function codeBox(c) {
 async function review() {
   const [waiting, again] = await Promise.all([api('proposals'), api('cited')]);
   const ticked = new Set();
+  // What the person chose, and every term they were shown that it would make the same.
+  const linkOf = (p) => (p.link ? { link: p.kind, seen: p.link.same.terms.map((t) => t.id) } : {});
   const decide = (p, accept, value) => act(async () => {
-    await api('decide', { digest: p.digest, accept, value: value ? value() : undefined });
+    await api('decide', { digest: p.digest, accept, value: value ? value() : undefined, ...linkOf(p) });
     await refresh(accept ? 'Accepted. Commit the pack to share it.' : 'Rejected.');
   });
   const together = h('button', { class: 'main', disabled: true, onclick: act(async () => {
     let done = 0;
     try {
-      for (const digest of ticked) { await api('decide', { digest, accept: true }); done += 1; }
+      for (const digest of ticked) { await api('decide', { digest, accept: true, ...linkOf(waiting.find((p) => p.digest === digest)) }); done += 1; }
     } catch (error) {
       await refresh(`Accepted ${done}, then stopped: ${error.message}`, true);
       return;
@@ -385,7 +414,34 @@ async function review() {
     together.textContent = ticked.size ? `Accept the ${ticked.size} ticked` : 'Accept the ticked ones';
   } }), 'I have checked this one');
 
+  // A link between two glossaries: both terms side by side, and what it would join.
+  const linkCard = (p) => {
+    const l = p.link, name = 'kind-' + p.digest;
+    const joined = h('div', { class: 'stack' });
+    const choose = (kind) => {
+      p.kind = kind;
+      const same = kind === 'same' ? l.same : null;
+      joined.replaceChildren(...[
+        same && same.terms.length > 2 && h('div', { class: 'chain stack' },
+          h('p', { class: 'warn' }, `If you accept, these ${same.terms.length} terms all mean the same:`),
+          h('ul', { class: 'list' }, same.terms.map((t) => h('li', {}, thingLink(t.id, called(t)), ' ', h('span', { class: 'soft' }, home_of(t)), t.definition && h('div', {}, t.definition)))),
+          same.joined_by.map((j) => h('p', { class: 'soft' }, 'Already linked: ' + j))),
+        ...(same ? same.warnings : []).map((w) => h('p', { class: 'warn' }, w))].filter(Boolean));
+    };
+    choose(l.kind);
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'How do these two compare?'),
+      h('div', { class: 'pair' }, termCard(l.from), termCard(l.to)),
+      h('p', {}, h('strong', {}, 'Why this was suggested: '), p.why), orders(p.instructions),
+      h('fieldset', { class: 'pick down' }, h('legend', {}, 'Read both definitions, then choose'), l.kinds.map((kind) => h('label', {},
+        h('input', { type: 'radio', name, value: kind, checked: kind === l.kind, onchange: () => choose(kind) }), compared(kind, l.from, l.to), kind === l.kind && h('span', { class: 'soft' }, 'suggested')))),
+      l.warnings.map((w) => h('p', { class: 'warn' }, w)),
+      joined,
+      h('div', { class: 'row' }, h('button', { class: 'main', onclick: decide(p, true) }, 'Accept this link'), h('button', { onclick: decide(p, false) }, 'Reject'), waiting.length > 1 && tick(p)));
+  };
+
   const card = (p) => {
+    if (p.link) return linkCard(p);
     const lead = h('p', { class: 'lead' }, p.text);
     const buttons = h('div', { class: 'row' });
     const usual = () => buttons.replaceChildren(
@@ -418,7 +474,7 @@ async function review() {
     const file = p.code.length ? p.code[0].file : '';
     groups.set(file, [...(groups.get(file) || []), p]);
   }
-  return [head('Review', waiting.length ? 'Agents suggested these. Nothing counts as a fact until you accept it.' : 'Nothing is waiting. When an agent suggests a fact, it appears here.', waiting.length > 1 && together),
+  return [head('Review', waiting.length ? 'These are suggestions. Nothing counts as a fact until you accept it.' : 'Nothing is waiting. When a fact or a link is suggested, it appears here.', waiting.length > 1 && together),
     again.length > 0 && h('section', {}, h('h2', {}, 'Look at these again'),
       h('p', { class: 'soft' }, 'The code behind these facts changed since someone confirmed them.'),
       again.map((c) => ({ ...c, moved: c.code.filter((e) => e.state === 'changed') })).map((c) => ({ ...c, lines: h('input', { value: c.moved.length === 1 ? c.moved[0].lines : '', id: 'lines-' + c.id, inputmode: 'numeric' }) })).map((c) => h('div', { class: 'panel stack' }, h('p', { class: 'soft' }, thingLink(c.subject, c.label), ' · ' + c.predicate), h('p', { class: 'lead' }, c.text), c.code.map(codeBox),
@@ -434,14 +490,36 @@ function sources() {
   const s = home.status, rank = (id) => s.priority.indexOf(id);
   const run = h('button', { class: 'main', onclick: act(async () => {
     say('Syncing…');
-    const reports = await api('sync', {}), failed = reports.filter((r) => r.outcome === 'failed');
-    await refresh(failed.length ? failed.map((r) => `${r.source_id}: ${r.error}. Its last good facts are kept.`).join(' ') : 'Every source is up to date.', failed.length > 0);
+    const reports = await api('sync', {}), failed = reports.filter((r) => r.outcome === 'failed'), lost = reports.flatMap((r) => r.lost || []);
+    await refresh([...(failed.length ? failed.map((r) => `${r.source_id}: ${r.error}. Its last good facts are kept.`) : ['Every source is up to date.']), ...lost.map(start)].join(' '), failed.length + lost.length > 0);
   }) }, 'Sync now');
   const where = { central: 'Shared by the organisation', repository: 'This repository', local: 'This machine' };
   return [head('Sources', 'Where the facts come from. Synced facts stay on this machine.', run),
     h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Source', 'Lives in', 'Facts', 'Last synced', 'In a disagreement'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, s.sources.map((x) => h('tr', {}, h('th', { scope: 'row' }, x.source_id), h('td', {}, x.source_id.includes('/') ? `Another team, ${x.version.split(' sha256')[0].replace('v', 'version ')}` : where[x.layer] || x.layer), h('td', {}, x.record_count.toLocaleString()), h('td', {}, new Date(x.synced_at).toLocaleString()), h('td', {}, rank(x.source_id) < 0 ? 'No priority' : 'Priority ' + (rank(x.source_id) + 1))))))),
     s.disabled.length > 0 && h('p', { class: 'soft' }, 'Turned off on this machine: ' + s.disabled.join(', '))];
+}
+
+// ---- Links ----
+
+async function links() {
+  const all = await api('links');
+  const look = h('button', { class: 'main', onclick: act(async () => {
+    const found = await api('suggest-links', {});
+    if (!found.proposals.length && found.more) return say(`${plural(found.waiting, 'link waits', 'links wait')} in Review already. Decide some, then look again.`);
+    if (!found.proposals.length) return say('No new links to suggest: no other terms of different glossaries share a name.');
+    next = `Suggested ${plural(found.proposals.length, 'link')}. Read both definitions before you accept one.` + (found.more ? ` ${found.more.toLocaleString()} more are left for later.` : '');
+    await load();
+    location.hash = '#/review';
+  }) }, 'Look for terms to link');
+  const broken = (l) => l.from.missing || l.to.missing;
+  const side = (t) => [thingLink(t.id, called(t)), h('div', { class: t.missing ? 'warn' : 'soft' }, home_of(t))];
+  const rows = [...all.filter(broken), ...all.filter((l) => !broken(l))];
+  return [head('Links', 'How the terms of different glossaries compare. Each keeps its own definition and source.', home.writes_to && look),
+    rows.some(broken) && h('p', { class: 'warn' }, `${plural(rows.filter(broken).length, 'link is', 'links are')} broken: no source here describes one of the terms any more.`),
+    rows.length ? some(rows, (l) => h('tr', {}, h('th', { scope: 'row' }, side(l.from)), h('td', {}, linkWords[l.kind], h('div', { class: 'row' }, marks(broken(l), l.confirmed))), h('td', {}, side(l.to)), h('td', {}, l.stated.map((s) => h('div', {}, linkedBy(s))))),
+      (body) => h('div', { class: 'wide' }, h('table', { class: 'links' }, h('thead', {}, h('tr', {}, ['Term', 'The other is', 'Term', 'Who linked them'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, body))))
+      : h('p', {}, 'No terms are linked yet.')];
 }
 
 // ---- Teams ----
@@ -534,9 +612,9 @@ async function show() {
   const turn = ++drawing;
   const [page, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
   const arg = decodeURIComponent(rest.join('/'));
-  const at = { thing: '', '': '', add: 'add', review: 'review', sources: 'sources', teams: 'teams' }[page] ?? '';
-  $('nav').replaceChildren(...[['', 'Explore'], ['add', 'Add facts'], ['review', 'Review'], ['sources', 'Sources'], ['teams', 'Teams']].map(([to, label]) => h('a', { href: '#/' + to, 'aria-current': to === at && 'page' }, label, to === 'review' && home.pending > 0 && h('span', {}, String(home.pending)))));
-  const made = page === 'thing' ? await thingPage(arg) : page === 'add' ? addPage(arg) : page === 'review' ? await review() : page === 'sources' ? sources() : page === 'teams' ? await teams() : explore();
+  const at = { thing: '', '': '', add: 'add', review: 'review', links: 'links', sources: 'sources', teams: 'teams' }[page] ?? '';
+  $('nav').replaceChildren(...[['', 'Explore'], ['add', 'Add facts'], ['review', 'Review'], ...(home.linkable ? [['links', 'Links']] : []), ['sources', 'Sources'], ['teams', 'Teams']].map(([to, label]) => h('a', { href: '#/' + to, 'aria-current': to === at && 'page' }, label, to === 'review' && home.pending > 0 && h('span', {}, String(home.pending)))));
+  const made = page === 'thing' ? await thingPage(arg) : page === 'add' ? addPage(arg) : page === 'review' ? await review() : page === 'links' ? await links() : page === 'sources' ? sources() : page === 'teams' ? await teams() : explore();
   if (turn === drawing) $('main').replaceChildren(...made.flat().filter(Boolean));
 }
 

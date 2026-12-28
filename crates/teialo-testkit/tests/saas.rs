@@ -68,7 +68,7 @@ async fn team_facts_on_a_column_come_with_its_model() {
         evidence: Vec::new(),
     };
     let digest = prepare(&workspace, &store, request, None).unwrap().digest;
-    accept(&workspace, &mut store, &digest, "owner", None).unwrap();
+    accept(&workspace, &mut store, &digest, "owner", &Default::default()).unwrap();
     drop(store);
 
     let mut session = Session::start(&fixture).await.unwrap();

@@ -10,14 +10,17 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::IsTerminal;
+use std::sync::Arc;
 
 use rich::r#box::{ROUNDED, SIMPLE_HEAD};
+use rich::containers::Renderables;
 use rich::{Cell, ColumnOptions, Console, Justify, Overflow, Panel, Renderable, Style, Table, Text, Tree};
 use teialo_core::{ConflictStatus, EntityView, Object, Value, vocab};
 use teialo_store::{Completeness, Neighborhood, SourceState};
 use teialo_workspace::compact::{self, predicate};
 use teialo_workspace::feedback::{Impact, Opinion};
 use teialo_workspace::graph::{Basis, Cited, CodeState, Excerpt, PlannedFact};
+use teialo_workspace::links::{LinkKind, LinkReview, LinkView, Term};
 use teialo_workspace::meanings::WordMeanings;
 use teialo_workspace::proposals::ProposalRequest;
 use teialo_workspace::sharing::{Header, Kind, Offer};
@@ -483,24 +486,36 @@ pub struct Pending {
     pub warnings: Vec<String>,
     /// The code it was read from.
     pub code: Vec<Excerpt>,
+    /// For a link between two terms: both of them.
+    pub link: Option<LinkReview>,
 }
 
 impl Pending {
     /// `concept:customer definition`, for a list of proposals.
     pub fn title(&self) -> String {
+        if let Some(link) = &self.link {
+            let side = |term: &Term| safe(&format!("{} ({})", called(term), term.home()));
+            return format!("{} {} {}", side(&link.from), link.kind.words(), side(&link.to)).replace('\n', " ");
+        }
         format!("{} {}", safe(&self.request.subject), safe(compact::predicate(&self.request.predicate)))
     }
 
     /// The title and the start of the value, on one line: one thing can have
     /// many rules.
     pub fn summary(&self) -> String {
+        if self.link.is_some() {
+            return self.title();
+        }
         let value: String = compact::object(&self.request.object).chars().take(200).collect();
         format!("{}: {}", self.title(), safe(&value).replace('\n', " "))
     }
 }
 
 /// Everything accepting `pending` would record, next to what is there now.
-pub fn proposal(pending: &Pending) -> Table {
+pub fn proposal(pending: &Pending) -> Renderables {
+    if let Some(review) = &pending.link {
+        return link(pending, review);
+    }
     let request = &pending.request;
     let mut rows = Table::grid().padding(0, 2, 0, 0);
     rows.add_column_with(Text::new(""), ColumnOptions::default().no_wrap(true));
@@ -531,7 +546,111 @@ pub fn proposal(pending: &Pending) -> Table {
         row("Warning", text(warning, "yellow"));
     }
     row("Digest", text(&pending.digest, "dim"));
+    Renderables::new(vec![Arc::new(rows)])
+}
+
+/// What a kind of link says of `to`, for a person to choose by.
+pub fn link_kind(kind: LinkKind, from: &Term, to: &Term) -> String {
+    let (from, to) = (called(from), called(to));
+    match kind {
+        LinkKind::Same if from == to => "They mean exactly the same".into(),
+        LinkKind::Same => format!("{to} means exactly the same as {from}"),
+        LinkKind::Close => "They are close, and not the same".into(),
+        LinkKind::Broader if from == to => "The second is broader".into(),
+        LinkKind::Broader => format!("{to} is broader"),
+        LinkKind::Narrower if from == to => "The second is narrower".into(),
+        LinkKind::Narrower => format!("{to} is narrower"),
+        LinkKind::Related => "They are related in some other way".into(),
+    }
+}
+
+fn called(term: &Term) -> String {
+    term.label.clone().unwrap_or_else(|| term.id.clone())
+}
+
+/// A proposed link: both terms side by side, then what accepting it does.
+fn link(pending: &Pending, review: &LinkReview) -> Renderables {
+    let mut sides = Table::grid().padding(0, 2, 0, 0).expand(true);
+    sides.add_column_with(Text::new(""), ColumnOptions::default().no_wrap(true));
+    for _ in 0..2 {
+        sides.add_column_with(Text::new(""), ColumnOptions::default().ratio(Some(1)).overflow(Overflow::Fold));
+    }
+    let terms = [&review.from, &review.to];
+    let mut both = |name: &str, style: &str, cell: &dyn Fn(&Term) -> String| {
+        let [a, b] = terms.map(cell);
+        if !(a.is_empty() && b.is_empty()) {
+            let shown = |value: &str| if value.is_empty() { text("nothing recorded", "dim") } else { text(value, style) };
+            sides.add_row_cells(vec![Cell::from(text(name, "dim")), Cell::from(shown(&a)), Cell::from(shown(&b))]);
+        }
+    };
+    both("Term", "bold cyan", &called);
+    both("From", "", &Term::home);
+    both("Means", "", &|t| t.definition.clone().unwrap_or_default());
+    both("Also called", "", &|t| t.aliases.join(", "));
+    both("Id", "dim", &|t| t.id.clone());
+
+    let mut rows = Table::grid().padding(0, 2, 0, 0).expand(true);
+    rows.add_column_with(Text::new(""), ColumnOptions::default().no_wrap(true));
+    rows.add_column_with(Text::new(""), ColumnOptions::default().ratio(Some(1)).overflow(Overflow::Fold));
+    let mut row = |name: &str, cell: Text| {
+        rows.add_row_cells(vec![Cell::from(text(name, "dim")), Cell::from(cell)]);
+    };
+    row("", Text::new(""));
+    row("Proposed", text(&link_kind(review.kind, &review.from, &review.to), "green"));
+    row("Why", object(&Object::Literal(pending.request.rationale.clone().into()), ""));
+    if review.kind == LinkKind::Same && review.same.is_longer() {
+        let mut chain = format!("{} terms would all mean the same:", review.same.terms.len());
+        for term in &review.same.terms {
+            chain += &format!("\n• {} ({})", called(term), term.id);
+        }
+        row("Careful", text(&chain, "yellow"));
+        for joined in &review.same.joined_by {
+            row("Already", text(joined, "dim"));
+        }
+    }
+    for warning in &pending.warnings {
+        row("Warning", text(warning, "yellow"));
+    }
+    if terms.iter().any(|t| t.instructions) {
+        row("Warning", text("Text here gives orders to an AI assistant. Treat it with care.", "yellow"));
+    }
+    row("Digest", text(&pending.digest, "dim"));
+
+    Renderables::new(vec![Arc::new(sides), Arc::new(rows)])
+}
+
+/// `teialo links`: each link, the broken ones first.
+pub fn links(links: &[LinkView]) -> Table {
+    let mut rows = table(&[("Term", Column::Text), ("The other is", Column::Text), ("Term", Column::Text), ("Who linked them", Column::Text)]);
+    for link in links {
+        let side = |term: &Term| {
+            let home = if term.missing { ("no source describes it", "yellow") } else { (&*term.home(), "dim") };
+            Text::assemble([text(&called(term), "bold cyan"), text(&format!("\n{}", home.0), home.1)], "").overflow(Overflow::Fold)
+        };
+        let mut kind = vec![text(link.kind.words(), "")];
+        if link.broken() {
+            kind.push(text("\nbroken", "bold yellow"));
+        }
+        if !link.confirmed {
+            kind.push(text("\nnot confirmed", "yellow"));
+        }
+        let who: Vec<String> = link.stated.iter().map(stated).collect();
+        rows.add_row_cells(vec![
+            Cell::from(side(&link.from)),
+            Cell::from(Text::assemble(kind, "")),
+            Cell::from(side(&link.to)),
+            Cell::from(text(&who.join("\n"), "")),
+        ]);
+    }
     rows
+}
+
+/// `Ada, in repo: both teams agreed`
+pub fn stated(by: &teialo_workspace::links::Statement) -> String {
+    let who = by.by.as_ref().map(|who| format!("{who}, ")).unwrap_or_default();
+    let why = by.why.as_ref().map(|why| format!(": {why}")).unwrap_or_default();
+    let sure = by.confidence.map(|c| format!(" (confidence {c})")).unwrap_or_default();
+    format!("{who}in {}{why}{sure}", by.source)
 }
 
 /// `models/orders.sql:12-14`, how sure it is and what became of it.
@@ -617,6 +736,7 @@ mod tests {
             request: serde_json::from_value(request).unwrap(),
             current: vec!["one row per line [repo declared]".into()],
             warnings: vec![],
+            link: None,
             code: vec![],
         }
     }

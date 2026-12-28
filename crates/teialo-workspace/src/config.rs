@@ -84,6 +84,10 @@ pub struct ExportConfig {
     /// names mean nothing outside this workspace.
     #[serde(default)]
     pub base: Option<String>,
+    /// The address of the licence that the links in an SSSOM export are under,
+    /// such as `https://creativecommons.org/licenses/by/4.0/`.
+    #[serde(default)]
+    pub license: Option<String>,
 }
 
 /// A `[[source]]` table.

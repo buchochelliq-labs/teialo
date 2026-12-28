@@ -16,6 +16,7 @@ use teialo_store::{ProposalStatus, Store, StoredProposal};
 use crate::behaviours::Behaviours;
 use crate::compact;
 use crate::evidence::{self, CodeState, Evidence};
+use crate::links::{LinkKind, Links};
 use crate::pack::{self, ClaimDef, PackFile};
 use crate::workspace::{Result, SyncOptions, Workspace, WorkspaceError};
 
@@ -113,15 +114,11 @@ fn words(text: &str) -> BTreeSet<String> {
 /// predicate in each run (#29).
 pub fn check_vocabulary(store: &dyn Store, request: &ProposalRequest) -> Result<VocabularyCheck> {
     let predicate = request.predicate.as_str();
-    let declared: BTreeSet<String> = store
-        .records_with_predicate(vocab::TYPE)?
-        .into_iter()
-        .filter(|r| r.claim.object.entity() == Some(vocab::PREDICATE_TYPE))
-        .map(|r| r.claim.subject)
-        .collect();
-    if predicate.starts_with("onto:") || declared.contains(predicate) {
+    let declares = |r: &Record| r.claim.predicate == vocab::TYPE && r.claim.object.entity() == Some(vocab::PREDICATE_TYPE);
+    if predicate.starts_with("onto:") || store.records_about(predicate)?.iter().any(declares) {
         return Ok(VocabularyCheck::default());
     }
+    let declared: BTreeSet<String> = store.records_with_predicate(vocab::TYPE)?.into_iter().filter(declares).map(|r| r.claim.subject).collect();
     // Only the predicate's own words: the value's words (model names, columns)
     // matched unrelated predicates and suggested them with confidence.
     let wanted = words(predicate);
@@ -250,7 +247,8 @@ fn next_step(status: ProposalStatus, digest: &str) -> String {
 pub fn prepare(workspace: &Workspace, store: &dyn Store, mut request: ProposalRequest, as_of: Option<String>) -> Result<Proposal> {
     validate(&request)?;
     let (target, dir) = workspace.proposal_target()?;
-    crate::meanings::check_default(&Behaviours::load(workspace, store)?, target, &request.predicate).map_err(|e| invalid(format!("this {e}")))?;
+    let behaviours = Behaviours::load(workspace, store)?;
+    crate::meanings::check_default(&behaviours, target, &request.predicate).map_err(|e| invalid(format!("this {e}")))?;
     check_code(workspace, &mut request)?;
     let mut digest = canonical_digest(&(&request, &target.id));
 
@@ -259,7 +257,13 @@ pub fn prepare(workspace: &Workspace, store: &dyn Store, mut request: ProposalRe
     let current = workspace.resolver(as_of.clone()).resolve_entity(&request.subject, &records, &schema).property(&request.predicate).cloned();
 
     let mut warnings = Vec::new();
-    let stored = if request.evidence.is_empty() {
+    let links = Links::load(store, &behaviours, &workspace.now())?;
+    let link = links.kind_of(&request.predicate);
+    let stored = if let Some(kind) = link {
+        // The same link in other words, or from the other end, is not a new one.
+        let like = links.check_proposal(store, &request, kind)?;
+        store.proposal(like.as_ref().unwrap_or(&digest))?
+    } else if request.evidence.is_empty() {
         store.proposal(&digest)?
     } else {
         let known = known(store, &request)?;
@@ -288,6 +292,13 @@ pub fn prepare(workspace: &Workspace, store: &dyn Store, mut request: ProposalRe
         })?;
     }
 
+    if let (Some(kind), Some(to), ProposalStatus::Pending) = (link, request.object.entity(), status) {
+        let review = links.review(&links.reviewer(workspace, store, &behaviours)?, kind, &request.subject, to)?;
+        warnings.extend(review.warnings);
+        if kind == LinkKind::Same {
+            warnings.extend(review.same.warnings);
+        }
+    }
     let vocabulary = check_vocabulary(store, &request)?;
     let target_file = dir.join(ACCEPTED_FILE);
     Ok(Proposal {
@@ -344,9 +355,19 @@ fn corrected(store: &dyn Store, proposed: &Object, text: &str) -> Result<Object>
     })
 }
 
-/// Human acceptance: append the claim to the target pack and resync it, with
-/// the value they corrected it to, if any.
-pub fn accept(workspace: &Workspace, store: &mut dyn Store, digest: &str, accepted_by: &str, value: Option<&str>) -> Result<String> {
+/// What a person decided when they accepted a proposal, beyond that they did.
+#[derive(Clone, Debug, Default)]
+pub struct Acceptance<'a> {
+    /// The value they corrected it to.
+    pub value: Option<&'a str>,
+    /// For a link: what they said it is, if not what was proposed.
+    pub link: Option<LinkKind>,
+    /// For a link: every term they were shown that would then mean the same.
+    pub seen: Option<&'a [String]>,
+}
+
+/// Human acceptance: append the claim to the target pack and resync it.
+pub fn accept(workspace: &Workspace, store: &mut dyn Store, digest: &str, accepted_by: &str, decided: &Acceptance) -> Result<String> {
     let stored = store.proposal(digest)?.ok_or_else(|| invalid(format!("unknown proposal {digest}")))?;
     if stored.status != ProposalStatus::Pending {
         return Err(invalid(format!("proposal {digest} is {:?}, not pending", stored.status)));
@@ -364,8 +385,21 @@ pub fn accept(workspace: &Workspace, store: &mut dyn Store, digest: &str, accept
             evidence.lines = now.lines;
         }
     }
-    if let Some(value) = value {
+    if let Some(value) = decided.value {
         request.object = corrected(store, &request.object, value)?;
+    }
+    let links = Links::load(store, &Behaviours::load(workspace, store)?, &workspace.now())?;
+    match (links.kind_of(&request.predicate), decided.link) {
+        (Some(proposed), chosen) => {
+            let kind = chosen.unwrap_or(proposed);
+            links.check_acceptance(kind, &request.subject, &request.object, decided.seen)?;
+            if kind != proposed {
+                request.predicate =
+                    links.predicate(kind).ok_or_else(|| invalid(format!("no pack here has a relationship for “{}”", kind.words())))?.to_string();
+            }
+        }
+        (None, Some(_)) => return Err(invalid("this proposal is not a link between two terms")),
+        (None, None) => {}
     }
     // One stored before dates were checked would stop the whole pack from syncing.
     request.valid.check().map_err(invalid)?;

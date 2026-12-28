@@ -498,6 +498,11 @@ fn validate(config: &Config) -> Result<()> {
     if let Some(base) = &config.export.base {
         crate::export::check_base(base).map_err(WorkspaceError::Config)?;
     }
+    if let Some(license) = config.export.license.as_ref().filter(|l| !crate::export::is_web_address(l)) {
+        return Err(WorkspaceError::Config(format!(
+            "the export's license is `{license}`; it must be the address of a licence, such as `https://creativecommons.org/licenses/by/4.0/`"
+        )));
+    }
     for id in &config.resolution.priority {
         if !seen.contains(id) {
             return Err(WorkspaceError::Config(format!("resolution priority names unknown source `{id}`")));
