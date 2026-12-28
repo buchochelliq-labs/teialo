@@ -46,8 +46,8 @@ pub(crate) fn dcat(workspace: &Workspace, store: &dyn Store, request: &ExportReq
     let written = turtle(workspace, store, request, Of::Dcat, out)?;
     let Lost { facts, own_words, not_described, conflicts, plainer, not_now, proposals } = written.lost;
     let of = |class: &str| written.classes.get(class).copied().unwrap_or_default();
-    let (catalogs, datasets, other_terms) = (of("dcat:Catalog"), of("dcat:Dataset"), written.other_terms);
-    Ok(DcatReport { catalogs, datasets, facts, own_words, not_described, other_terms, conflicts, plainer, not_now, proposals, withheld: 0 })
+    let (catalogs, datasets, services, other_terms) = (of("dcat:Catalog"), of("dcat:Dataset"), of("dcat:DataService"), written.other_terms);
+    Ok(DcatReport { catalogs, datasets, services, facts, own_words, not_described, other_terms, conflicts, plainer, not_now, proposals, withheld: 0 })
 }
 
 #[derive(Default)]
@@ -89,8 +89,15 @@ fn turtle(workspace: &Workspace, store: &dyn Store, request: &ExportRequest, of:
     // The standard's own things, then what they lead to outside this
     // workspace's own. A catalog also names the terms it uses.
     let seeds: BTreeSet<&str> = types.keys().copied().filter(|id| is(id, of.space())).collect();
-    for class in seeds.iter().flat_map(|id| &types[id]) {
-        *written.classes.entry(short(class)).or_default() += 1;
+    for id in &seeds {
+        let mut classes: BTreeSet<String> = types[id].iter().map(|class| short(class)).collect();
+        if classes.contains("dcat:DatasetSeries") {
+            // DCAT has a series as a kind of dataset.
+            classes.insert("dcat:Dataset".into());
+        }
+        for class in classes {
+            *written.classes.entry(class).or_default() += 1;
+        }
     }
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     let mut next: Vec<&str> = seeds.iter().copied().collect();
@@ -398,7 +405,7 @@ impl Writer {
                 inner.add(if key == "type" { "a".into() } else { term(&export::expand(key)) }, object);
             }
         }
-        match qualifiers.get("id").and_then(Value::as_str).filter(|id| export::is_address(id)) {
+        match qualifiers.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
             Some(id) => {
                 let name = self.name(id);
                 file.node(name.clone()).take(inner);

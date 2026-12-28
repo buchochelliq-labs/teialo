@@ -136,6 +136,19 @@ fn in_out_and_in_again_gives_the_same_facts() {
     }
 }
 
+/// A distribution keeps its address under the export's own base too.
+#[test]
+fn a_distribution_under_the_base_keeps_its_address() {
+    let csv = format!("<{BASE}distribution:csv>");
+    let city = CITY.replace("city:budget-csv", &csv);
+    assert_ne!(city, CITY);
+    let (first, _) = team(&[("city", &city)], PACKS, false);
+    let (text, _) = export(&first, Some("city"));
+    assert!(text.contains(&format!("\n{csv}\n")), "{text}");
+    let (second, _) = team(&[("city", &text)], PACKS, false);
+    assert_eq!(facts(&first, "city"), facts(&second, "city"), "{text}");
+}
+
 /// What DCAT-AP 3.0.1, the profile of the EU's data portals, says a catalog
 /// must have, and an export can always give if the facts are there.
 fn has_what_portals_ask_for(text: &str) {
@@ -225,6 +238,18 @@ fn two_catalogs_that_disagree_are_a_conflict() {
     assert!(export(&graph, Some("audit")).0.contains("What was spent."));
     for source in ["city", "audit"] {
         assert!(text.contains(&format!("<{BASE}export/record/{source}/")), "{text}");
+    }
+}
+
+#[test]
+fn services_and_series_are_entries_too() {
+    let prefixes = "@prefix dcat: <http://www.w3.org/ns/dcat#> .\n@prefix dct: <http://purl.org/dc/terms/> .\n";
+    for (class, link, counted) in [("DataService", "dcat:service", (0, 0, 1)), ("DatasetSeries", "dcat:dataset", (0, 1, 0))] {
+        let only = format!("{prefixes}<https://a.example.com/x> a dcat:{class} ; dct:title \"X\" .\n");
+        let (graph, _) = team(&[("a", &only)], PACKS, false);
+        let (text, report) = export(&graph, None);
+        assert_eq!((report.catalogs, report.datasets, report.services), counted, "{text}");
+        assert!(text.contains(&format!("{link} <https://a.example.com/x>")), "{text}");
     }
 }
 

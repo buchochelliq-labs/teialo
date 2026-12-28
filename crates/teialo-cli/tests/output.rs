@@ -85,6 +85,12 @@ fn a_dcat_catalog_comes_in_and_goes_out() {
     let written = teialo(root, &["export", "--format", "dcat", "--out", root.join("out.ttl").to_str().unwrap()]);
     let said = String::from_utf8(written.stdout).unwrap();
     assert!(said.contains("exported catalogs              1\nexported datasets              2\n"), "{said}");
+    // A catalog may list services alone.
+    std::fs::write(root.join("in.ttl"), "@prefix dcat: <http://www.w3.org/ns/dcat#> .\n@prefix dct: <http://purl.org/dc/terms/> .\n<https://a.example.com/api> a dcat:DataService ; dct:title \"API\" .\n").unwrap();
+    std::fs::write(root.join("teialo.toml"), source("city", "dcat", "in.ttl")).unwrap();
+    assert!(teialo(root, &["sync"]).status.success());
+    let alone = teialo(root, &["export", "--format", "dcat", "--source", "city"]);
+    assert!(alone.status.success(), "{}", String::from_utf8_lossy(&alone.stderr));
 }
 
 #[test]

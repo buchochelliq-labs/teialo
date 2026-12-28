@@ -700,7 +700,7 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
         }
         ExportFormat::Dcat => {
             let report = graph.export_dcat(&request, &mut text)?;
-            if report.catalogs + report.datasets == 0 {
+            if report.catalogs + report.datasets + report.services == 0 {
                 bail!(
                     "there are no datasets to export: no type that maps to `dcat:Dataset` or `dcat:Catalog` has any (the catalog-glossary and data-modelling packs map theirs)"
                 );
@@ -723,7 +723,10 @@ fn export(graph: &Graph, format: ExportFormat, only: Vec<String>, out: Option<Pa
             if report.other_terms > 0 {
                 ui::warning(&format!("left out {} that no dataset uses: `--format skos` writes your whole glossary.", add::count(report.other_terms, "term")));
             }
-            let catalog = BTreeMap::from([("catalogs".to_string(), report.catalogs), ("datasets".to_string(), report.datasets)]);
+            let mut catalog = BTreeMap::from([("catalogs".to_string(), report.catalogs), ("datasets".to_string(), report.datasets)]);
+            if report.services > 0 {
+                catalog.insert("services".into(), report.services);
+            }
             (report.withheld, report.facts, (ui::counted(&catalog), catalog))
         }
         ExportFormat::Sssom => {

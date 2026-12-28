@@ -19,7 +19,9 @@ pub use crate::rdf::LeftOut;
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct DcatReport {
     pub catalogs: usize,
+    /// Series of datasets too, as DCAT has them.
     pub datasets: usize,
+    pub services: usize,
     /// Facts written, in any words.
     pub facts: usize,
     /// Facts written in the team's own words, which other tools may pass over,
